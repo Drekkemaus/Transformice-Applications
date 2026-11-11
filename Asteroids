@@ -1,0 +1,5073 @@
+-- Status
+loading = false
+gameEnded = true
+timer = 9
+
+-- Round system
+roundNumber = 0
+finalDuel = false
+lastAliveCount = -1
+roundWins = {}
+eliminatedPlayers = {}
+idleTimers = {}
+lastPlayerX = {}
+lastPlayerY = {}
+minActiveForStats = 6
+playersMovedThisRound = {}
+roundStatsEnabled = false
+seriesHadValidRound = false
+
+uiBanner = 700
+
+-- Spawn platform
+spawnPlatformTimer = 0
+spawnPlatformActive = false
+
+-- Disabling several parameters.
+tfm.exec.disableAutoNewGame(true)
+tfm.exec.disableAutoShaman(true)
+tfm.exec.disableAutoScore(true)
+tfm.exec.disableAutoTimeLeft(true)
+tfm.exec.disableAfkDeath(true)
+tfm.exec.disablePhysicalConsumables(true)
+
+-- Límite de jugadores en la sala
+tfm.exec.setRoomMaxPlayers(25)
+
+-- Ocultar comandos del chat
+local hiddenCommands = {
+    "help", "info", "profile", "staff",
+    "kill", "respawn", "restart", "skip", "disaster",
+    "start", "pause", "go", "aura"
+}
+
+-- for i = 1, #hiddenCommands do
+--     system.disableChatCommandDisplay(hiddenCommands[i], true)
+-- end
+system.disableChatCommandDisplay(nil, true)
+
+
+-- Starting new game.
+function start()
+    if inLobby then
+        return
+    end
+
+    seriesRound = seriesRound + 1
+    roundNumber = seriesRound
+
+    ui.removeTextArea(uiBanner, nil)
+    finalDuel = false
+    tornadoActive = false
+    tornado2Active = false
+    earthquakeActive = false
+    earthquakeTimer = 0
+    apocalypseActive = false
+    apocalypsePhase = 0
+    apocalypseTimer = 0
+    survivorsTimer = 0
+    tornadoTimer = 0
+    removeDisasterWarning()
+    mvpCrownImageId = nil
+    disasterTimer = 0
+    pendingDisaster = nil
+    removeEclipseOverlay()
+    ui.removeTextArea(uiDoubleJumpHUD, nil)
+    ui.removeTextArea(uiSnowballHUD, nil)
+    snowballCooldown = {}
+    ui.removeTextArea(uiHookHUD, nil)
+    hookCooldown = {}
+    ui.removeTextArea(uiBlockDropHUD, nil)
+    blockDropCooldown = {}
+    ui.removeTextArea(uiAliveHUD, nil)
+    aliveHUDCount = -1
+    lastAliveCount = -1
+    lastAliveHUDText = nil
+    lastAliveHUDMenuState = {}
+    shieldPlayers = {}
+    gravityPlayers = {}
+    roundTime = 0
+    zoneActive = false
+    zoneMargin = 0
+    zoneShrinkTimer = 0
+    zoneWarningActive = false
+    zoneWarningTimer = 0
+    regenTimer = 0
+    deathReason = {}
+    killFeedTimer = 0
+    ui.removeTextArea(uiKillFeed, nil)
+    ui.removeTextArea(uiZoneWarning, nil)
+    ui.removeTextArea(uiZoneLeft, nil)
+    ui.removeTextArea(uiZoneRight, nil)
+    ui.removeTextArea(uiZoneTop, nil)
+    ui.removeTextArea(uiZoneBottom, nil)
+
+   tfm.exec.chatMessage("<J>[Asteroids]</J> <N>Round <J>" .. seriesRound .. "</J>/<J>" .. maxSeriesRounds .. "</J> has started. Good luck!")
+
+local mapBackgrounds = {
+    -- Fondos oficiales (F=)
+    [[<C><P F="0" /><Z><S /><D /><O /></Z></C>]],   -- Daylight
+    [[<C><P F="1" /><Z><S /><D /><O /></Z></C>]],   -- Dawn
+    [[<C><P F="2" /><Z><S /><D /><O /></Z></C>]],   -- Twilight
+    [[<C><P F="3" /><Z><S /><D /><O /></Z></C>]],   -- Full moon
+    [[<C><P F="5" /><Z><S /><D /><O /></Z></C>]],   -- Christmas
+    [[<C><P F="6" /><Z><S /><D /><O /></Z></C>]],   -- Valentine
+    [[<C><P F="7" /><Z><S /><D /><O /></Z></C>]],   -- Storm clouds
+    [[<C><P F="8" /><Z><S /><D /><O /></Z></C>]],   -- Storm clouds 2
+    [[<C><P F="9" /><Z><S /><D /><O /></Z></C>]],   -- Desert 1
+    [[<C><P F="10" /><Z><S /><D /><O /></Z></C>]],  -- Desert 2
+    [[<C><P F="11" /><Z><S /><D /><O /></Z></C>]],  -- Ocean
+
+    -- Fondos con imágenes (salon801 + eventos)
+    [[<C><P D="x_transformice/x_salon801/x_ciel.jpg" /><Z><S /><D /><O /></Z></C>]],
+    [[<C><P D="x_transformice/x_salon801/x_place.jpg" /><Z><S /><D /><O /></Z></C>]],
+    [[<C><P D="x_transformice/x_salon801/x_jardin1.jpg" /><Z><S /><D /><O /></Z></C>]],
+    [[<C><P D="x_transformice/x_salon801/x_jardin2.jpg" /><Z><S /><D /><O /></Z></C>]],
+    [[<C><P D="x_transformice/x_salon801/x_bar.jpg" /><Z><S /><D /><O /></Z></C>]],
+    [[<C><P D="x_transformice/x_salon801/x_resto.jpg" /><Z><S /><D /><O /></Z></C>]],
+    [[<C><P D="x_transformice/x_salon801/x_sona.jpg" /><Z><S /><D /><O /></Z></C>]],
+
+}
+
+-- Elegir un fondo aleatorio cada ronda
+local mapXml = mapBackgrounds[math.random(1, #mapBackgrounds)]
+tfm.exec.newGame(mapXml)
+    setMapTitle("ROUND " .. seriesRound .. "/" .. maxSeriesRounds .. " | GET READY!")
+
+    tfm.exec.addPhysicObject(
+        900,
+        140,
+        20,
+        {type = 4, height = 20, width = 280, angle = 0, friction = 0.3, restitution = 0.2, dynamic = false}
+    )
+    tfm.exec.addPhysicObject(
+        901,
+        400,
+        20,
+        {type = 4, height = 20, width = 240, angle = 0, friction = 0.3, restitution = 0.2, dynamic = false}
+    )
+    tfm.exec.addPhysicObject(
+        902,
+        660,
+        20,
+        {type = 4, height = 20, width = 280, angle = 0, friction = 0.3, restitution = 0.2, dynamic = false}
+    )
+
+    spawnPlatformTimer = 0
+    spawnPlatformActive = true
+
+    generateMap()
+    managePlayers()
+
+if seriesRound > 1 then
+    recordSeriesActivity()
+end
+
+playersMovedThisRound = {}
+roundStatsEnabled = false
+
+    newBonus()
+    loading = true
+    gameEnded = false
+end
+
+-- Generating of the map.
+function getX(idBlock)
+    local column = (idBlock - 1) % 10
+    local row = math.floor((idBlock - 1) / 10)
+
+    return 40 + column * 80 + (row % 2) * 40
+end
+
+function getY(idBlock)
+    local row = math.floor((idBlock - 1) / 10)
+
+    return 40 + row * 20
+end
+
+blockList = {}
+chocolateBlocks = {}
+
+-- Tipos de bloque permitidos (se elige uno al azar cada ronda)
+possibleBlockTypes = {
+    0,  -- Wood
+    1,  -- Ice
+    4,  -- Chocolate
+    5,  -- Earth
+    6,  -- Grass
+    7,  -- Sand
+    10, -- Stone
+    11  -- Snow
+}
+
+currentBlockType = 6 -- valor por defecto
+
+function generateMap()
+currentBlockType = possibleBlockTypes[math.random(1, #possibleBlockTypes)]
+local currentType = currentBlockType
+    blockList = {}
+    chocolateBlocks = {}
+
+    for idBlockIndex = 1, 180 do
+        tfm.exec.addPhysicObject(
+            idBlockIndex,
+            getX(idBlockIndex),
+            getY(idBlockIndex),
+            {
+                type = currentType,
+                height = 15,
+                width = 15,
+                angle = 0,
+                friction = 0.3,
+                restitution = 0.2,
+                dynamic = false
+            }
+        )
+
+        blockList[idBlockIndex] = {
+            id = idBlockIndex,
+            x = getX(idBlockIndex),
+            y = getY(idBlockIndex),
+            type = currentType,
+            height = 15,
+            width = 15,
+            angle = 0,
+            friction = 0.3,
+            restitution = 0.2,
+            dynamic = false
+        }
+
+              if math.random(1, 10) == 1 then
+            chocolateBlocks[idBlockIndex] = true
+        end
+    end
+end
+
+-- Elige un tipo de bloque distinto al que le tocó a la ronda actual,
+-- para que el bloque de la habilidad siempre se distinga visualmente.
+function pickAlternateBlockType()
+    local candidates = {}
+    for _, t in ipairs(possibleBlockTypes) do
+        if t ~= currentBlockType then
+            table.insert(candidates, t)
+        end
+    end
+    if #candidates == 0 then
+        return currentBlockType
+    end
+    return candidates[math.random(1, #candidates)]
+end
+blockGrid = {}
+
+-- Arma un "mapa por casilleros" de los bloques parados, para no tener que
+-- recorrer los 180 bloques por cada jugador.
+function buildBlockGrid()
+    blockGrid = {}
+    for id, block in pairs(blockList) do
+        if block.dynamic == false then
+            local key = math.floor(block.x / 40) * 32 + math.floor(block.y / 40)
+            local cell = blockGrid[key]
+            if not cell then
+                cell = {}
+                blockGrid[key] = cell
+            end
+            cell[#cell + 1] = block
+        end
+    end
+end
+
+-- Busca una posición libre comparando solo contra una lista chica de
+-- posiciones ya ocupadas, en vez de contra todos los bloques.
+function findDispersedPosition(positions, minDist, maxAttempts)
+    local minSq = minDist * minDist
+    for i = 1, maxAttempts do
+        local x = math.random(40, 760)
+        local y = math.random(40, 340)
+        local free = true
+        for j = 1, #positions do
+            local p = positions[j]
+            local dx = x - p.x
+            local dy = y - p.y
+            if (dx * dx + dy * dy) < minSq then
+                free = false
+                break
+            end
+        end
+        if free then
+            return x, y
+        end
+    end
+    return math.random(40, 760), math.random(40, 340)
+end
+
+-- Setting mice's positions.
+
+-- Setting mice's positions.
+-- Registering space key.
+-- Resetting scores.
+
+function setSpawnPosition(playerName)
+    xLoc = math.random(40, 760)
+    yLoc = 10
+    tfm.exec.movePlayer(playerName, xLoc, yLoc, false, 0, 0, false)
+end
+
+function managePlayers()
+    eliminatedPlayers = {}
+    for playerName in pairs(tfm.get.room.playerList) do
+        setSpawnPosition(playerName)
+        initStats(playerName)
+        setAdminColor(playerName)
+        if not keybinds[playerName] then
+            initKeybinds(playerName)
+        end
+        bindAllPlayerKeys(playerName)
+        snowballCooldown[playerName] = 0
+        hookCooldown[playerName] = 0
+        blockDropCooldown[playerName] = 0
+        keyIsDown[playerName] = {}
+
+        jumpState[playerName] = 0
+        jumpTimer[playerName] = 0
+        jumpKeyDown[playerName] = false
+        doubleJumpCooldown[playerName] = 0
+        tfm.exec.giveMeep(playerName)
+        tfm.exec.setPlayerScore(playerName, 0, false)
+        idleTimers[playerName] = 0
+        lastPlayerX[playerName] = nil
+        lastPlayerY[playerName] = nil
+        updateMVPColor()
+    end
+end
+
+function eventNewPlayer(playerName)
+
+tfm.exec.chatMessage(
+    "<J>[Asteroids]</J> Welcome, <V>" .. playerName .. "</V>!\n" ..
+    "Survive the chaos, collect bonuses and be the last mouse standing.\n" ..
+    "Press <J>H</J> for help • <J>P</J> for profile • <J>L</J> for leaderboard",
+    playerName
+)
+
+    tfm.exec.giveMeep(playerName)
+    setAdminColor(playerName)
+    loadPlayerStats(playerName)
+    bindAllPlayerKeys(playerName)
+    snowballCooldown[playerName] = 0
+    hookCooldown[playerName] = 0
+    blockDropCooldown[playerName] = 0
+    keyIsDown[playerName] = {}
+    updateMVPColor()
+-- Open Help panel automatically
+showHelp(playerName)
+
+-- Important controls message
+tfm.exec.chatMessage(
+    "<J>[Asteroids]</J> <N>Quick Controls:</N>\n" ..
+    "<J>SPACE</J> (twice) → Double Jump\n" ..
+    "<J>C</J> → Throw Snowball\n" ..
+    "<J>J</J> → Grapple Hook (hold S/↓ to pull yourself instead)\n" ..
+    "<J>S</J> or <J>↓</J> → Collect Bonus\n" ..
+    "<J>SPACE</J> → Meep",
+    playerName
+)
+
+-- Welcome tip about key customization
+tfm.exec.chatMessage(
+    "<J>[Asteroids]</J> <N>Tip:</N> You can customize all your keybinds anytime with <J>!keys</J>. " ..
+    "Type <J>!help</J> for the full guide and <J>!skins</J> for aura cosmetics.",
+    playerName
+)
+
+    if not keybinds[playerName] then
+        initKeybinds(playerName)
+    else
+        rebindKeys(playerName)
+    end
+
+updateAliveHUD()
+end
+
+-- Loading bonus.
+
+bonus = {}
+
+bonus[1] = {}
+bonus[1]["name"] = "Snow"
+bonus[1]["title"] = "Summon the Snow."
+bonus[1]["particles"] = 24
+bonus[1]["speed"] = true
+bonus[1]["id"] = 9
+
+bonus[2] = {}
+bonus[2]["name"] = "Trampoline"
+bonus[2]["title"] = "Spawn the Trampolines."
+bonus[2]["particles"] = 24
+bonus[2]["speed"] = true
+bonus[2]["id"] = 1
+
+bonus[3] = {}
+bonus[3]["name"] = "Lava"
+bonus[3]["title"] = "Turn platforms into lava. "
+bonus[3]["particles"] = 24
+bonus[3]["speed"] = true
+bonus[3]["id"] = 13
+
+bonus[4] = {}
+bonus[4]["name"] = "Fertilizer"
+bonus[4]["title"] = "Fertilize platforms."
+bonus[4]["particles"] = 24
+bonus[4]["speed"] = true
+bonus[4]["id"] = 32
+
+bonus[5] = {}
+bonus[5]["name"] = "Wind"
+bonus[5]["title"] = "Blow on platforms."
+bonus[5]["particles"] = 1
+bonus[5]["speed"] = false
+bonus[5]["id"] = 11
+
+bonus[6] = {}
+bonus[6]["name"] = "Gravity"
+bonus[6]["title"] = "activated Gravity!"
+bonus[6]["particles"] = 18
+bonus[6]["speed"] = true
+bonus[6]["id"] = 14
+
+tBonus = 0
+bonusList = {}
+disasterTimer = 0
+disasterActive = false
+shieldPlayers = {}
+regenTimer = 0
+particleToggle = false
+
+admins = {
+    ["Drekkemaus#0951"] = true,
+    ["Drgenius#0000"] = true,
+}
+
+winsBackup = {} -- guarda el valor anterior de roundWins antes de un !addwins, para poder deshacer con !undowins
+
+-- Sistema de Serie y MVP
+inLobby = true
+lobbyTimer = 15
+seriesRound = 0
+maxSeriesRounds = 6
+seriesWins = {}
+seriesRoundsSeen = {}  -- cuántas rondas de la serie actual vio cada jugador
+seriesRoundsMoved = {} -- en cuántas de esas rondas se movió (no estuvo AFK)
+mvpPlayer = nil
+uiLobby = 710
+lobbyPaused = false
+uiEclipse = 720
+eclipseActive = false
+eclipseTimer = 0
+eclipseCount = 0
+tempObjects = {}
+gravityPlayers = {}
+regenTimer = 0
+roundTime = 0
+zoneActive = false
+zoneMargin = 0
+zoneShrinkTimer = 0
+zoneWarningActive = false
+zoneWarningTimer = 0
+uiZoneWarning = 740
+uiZoneLeft = 741
+uiZoneRight = 742
+uiZoneTop = 743
+uiZoneBottom = 744
+uiKillFeed = 750
+killFeedTimer = 0
+deathReason = {}
+roundsPlayed = {}
+
+-- Double Jump
+jumpState = {}
+jumpTimer = {}
+jumpKeyDown = {}
+doubleJumpCooldown = {}
+uiDoubleJumpHUD = 780
+
+-- Alive Mice HUD
+uiAliveHUD = 790
+aliveHUDCount = -1
+
+-- Auras Nativas de Transformice
+aurasEnabled = false -- ponelo en true cuando quieras reactivar las partículas de aura
+playerAura = {}
+auraTick = 0
+auraOrbitAngle = 0
+
+-- Snowball power
+snowballCooldown = {}
+uiSnowballHUD = 791
+
+-- Grapple Hook (J)
+-- Grapple Hook (J)
+hookCooldown = {}
+keyIsDown = {}
+uiHookHUD = 792
+HOOK_MAX_DISTANCE = 320
+HOOK_COOLDOWN_TIME = 8
+HOOK_FORCE_X = 84
+HOOK_FORCE_Y = 74
+
+-- Emergency Block (B)
+blockDropCooldown = {}
+uiBlockDropHUD = 793
+BLOCK_DROP_COOLDOWN_TIME = 12
+BLOCK_DROP_DURATION = 4
+blockDropIdCounter = 5000
+
+auraTypes = {
+    celestial = 18, -- probar en juego, cambiar si no se ve bien
+    ice = 4,
+    glow = 20,
+    magic = 6,
+    fire = 8,
+    void = 22,
+    star = 30,
+    wind = 5
+}
+
+-- Lista ordenada de auras desbloqueables por rango
+rankAuraList = {
+    { rank = "D", id = auraTypes.wind,      label = "Wind",      threshold = 100 },
+    { rank = "C", id = auraTypes.celestial, label = "Celestial", threshold = 400 },
+    { rank = "B", id = auraTypes.magic,     label = "Magic",     threshold = 900 },
+    { rank = "A", id = auraTypes.fire,      label = "Fire",      threshold = 1600 },
+    { rank = "S", id = auraTypes.star,      label = "Star",      threshold = 2000 },
+}
+
+auraFlavor = {
+    D = "Gusts of stellar wind swirling gently around you.",
+    C = "Celestial crystals shimmering with the cold of the void.",
+    B = "Magic sparks flashing with your every movement.",
+    A = "Fierce flames wrapping your body in fury.",
+    S = "A halo of golden stars, reserved for the greatest survivors.",
+}
+
+auraColorHex = {
+    D = 0x7DD3FC,
+    C = 0x38BDF8,
+    B = 0xC084FC,
+    A = 0xF97316,
+    S = 0xFFD700,
+}
+
+auraColorText = {
+    D = "#7DD3FC",
+    C = "#38BDF8",
+    B = "#C084FC",
+    A = "#F97316",
+    S = "#FFD700",
+}
+
+auraUnlockedCount = {}
+
+function getUnlockedAuras(playerName)
+    initStats(playerName)
+    local wins = playerStats[playerName].roundWins or 0
+    local unlocked = {}
+
+    for _, entry in ipairs(rankAuraList) do
+        if wins >= entry.threshold then
+            table.insert(unlocked, entry)
+        end
+    end
+
+    return unlocked
+end
+
+function getEquippedAuraId(playerName)
+    initStats(playerName)
+    local s = playerStats[playerName]
+    local unlocked = getUnlockedAuras(playerName)
+
+    if #unlocked == 0 then
+        return nil
+    end
+
+    local chosen = s.equippedAura or 0
+    if chosen ~= 0 then
+        for _, entry in ipairs(unlocked) do
+            if entry.id == chosen then
+                return chosen
+            end
+        end
+    end
+
+    return unlocked[#unlocked].id
+end
+
+function checkAuraUnlocks(playerName, notify)
+    if not playerStats[playerName] then
+        return
+    end
+
+    local unlocked = getUnlockedAuras(playerName)
+    local previousCount = auraUnlockedCount[playerName] or 0
+
+    if aurasEnabled and #unlocked > previousCount then
+        local newEntry = unlocked[#unlocked]
+        if notify and tfm.get.room.playerList[playerName] then
+            tfm.exec.chatMessage(
+                "<VP>[Auras]</VP> <J>New rank " .. newEntry.rank .. "!</J> You unlocked the <ROSE>" ..
+                    newEntry.label .. "</ROSE> aura. Use <J>!skins</J> to equip it.",
+                playerName
+            )
+        end
+    end
+
+    auraUnlockedCount[playerName] = #unlocked
+    playerAura[playerName] = getEquippedAuraId(playerName)
+end
+
+function setEquippedAura(playerName, auraId)
+    initStats(playerName)
+    local unlocked = getUnlockedAuras(playerName)
+
+    for _, entry in ipairs(unlocked) do
+        if entry.id == auraId then
+            playerStats[playerName].equippedAura = auraId
+            savePlayerStats(playerName)
+            playerAura[playerName] = auraId
+            return true
+        end
+    end
+
+    return false
+end
+
+function setAuraAuto(playerName)
+    initStats(playerName)
+    playerStats[playerName].equippedAura = 0
+    savePlayerStats(playerName)
+    playerAura[playerName] = getEquippedAuraId(playerName)
+end
+
+local function safeChat(msg, target)
+    if target then
+        pcall(tfm.exec.chatMessage, msg, target)
+    else
+        pcall(tfm.exec.chatMessage, msg)
+    end
+end
+
+skinsFocusIndex = {}
+skinsPreviewAngle = {}
+
+function getEquippedSlotIndex(playerName)
+    initStats(playerName)
+    local equipped = playerStats[playerName].equippedAura or 0
+    if equipped == 0 then
+        return 0
+    end
+    for i, entry in ipairs(rankAuraList) do
+        if entry.id == equipped then
+            return i
+        end
+    end
+    return 0
+end
+
+function getSkinsFocusAuraId(playerName)
+    local idx = skinsFocusIndex[playerName] or 0
+    if idx == 0 then
+        return getEquippedAuraId(playerName)
+    end
+    local entry = rankAuraList[idx]
+    return entry and entry.id or nil
+end
+
+function skinsFocusPrev(playerName)
+    local idx = skinsFocusIndex[playerName] or 0
+    idx = idx - 1
+    if idx < 0 then
+        idx = #rankAuraList
+    end
+    skinsFocusIndex[playerName] = idx
+end
+
+function skinsFocusNext(playerName)
+    local idx = skinsFocusIndex[playerName] or 0
+    idx = idx + 1
+    if idx > #rankAuraList then
+        idx = 0
+    end
+    skinsFocusIndex[playerName] = idx
+end
+
+function updateSkinsPreview(playerName)
+    if not skinsOpen[playerName] then
+        return
+    end
+
+    local auraId = getSkinsFocusAuraId(playerName)
+    if not auraId then
+        return
+    end
+
+    skinsPreviewAngle[playerName] = (skinsPreviewAngle[playerName] or 0) + 0.9
+    local angle = skinsPreviewAngle[playerName]
+    local cx, cy = 400, 104
+
+    for i = 1, 8 do
+        local a = angle + (i * 0.785)
+        local x = cx + math.cos(a) * 26
+        local y = cy + math.sin(a) * 18
+        local vx = -math.sin(a) * 1.0
+        local vy = math.cos(a) * 0.6
+        tfm.exec.displayParticle(auraId, x, y, vx, vy, 0, 0, playerName)
+    end
+end
+
+-- MVP Crown
+mvpCrownImageId = nil
+MVP_CROWN_PNG = "188ffc93c91.png"
+
+-- Earthquake
+earthquakeActive = false
+earthquakeTimer = 0
+earthquakeDuration = 6.5
+
+-- Apocalypse
+apocalypseActive = false
+apocalypsePhase = 0
+apocalypseTimer = 0
+apocalypseDuration = 8.5
+apocalypseSeriesCount = 0
+survivorsTimer = 0
+
+-- Continuous Tornadoes
+tornadoActive = false
+tornadoTimer = 0
+tornadoX = 0
+tornadoY = 0
+tornadoTick = 0
+tornado2Active = false
+tornado2X = 0
+tornado2Y = 0
+tornado2Tick = 0
+
+-- Disaster System & Warnings
+uiWarning = 785
+warningActive = false
+disasterTimer = 0
+pendingDisaster = nil
+lastDisaster = nil
+
+-- =====================================================================
+-- LEADERBOARD SISTEMA COMPLETO (PAGINADO + ORDENAMIENTO + PODIO)
+-- =====================================================================
+
+playerStats = {}
+leaderboardOpen = {}
+leaderboardTab = {}
+leaderboardPage = {}
+
+-- IDs de TextAreas
+uiLeaderboardFrame = 800
+uiLeaderboardBg = 801
+uiLeaderboardTitle = 802
+uiLeaderboardClose = 803
+uiLeaderboardTabs = 804
+uiLeaderboardSub = 805
+uiLeaderboardHeadBg = 806
+uiLeaderboardColRank = 807
+uiLeaderboardColName = 808
+uiLeaderboardColWins = 809
+uiLeaderboardColSurv = 810
+uiLeaderboardColDeath = 811
+uiLeaderboardColRound = 812
+uiLeaderboardEmpty = 813
+uiLeaderboardColBonus = 814
+uiLeaderboardFooter = 819
+uiLeaderboardPageDots = 841
+LB_ROW_ID = 850
+LB_CELL_ID = 860
+LB_PAGE_SIZE = 8
+
+function eventPlayerDataLoaded(playerName, data)
+    local loaded = deserializeStats(data)
+    if loaded then
+        playerStats[playerName] = loaded
+    else
+        initStats(playerName)
+    end
+    checkAuraUnlocks(playerName, false)
+end
+
+function serializeStats(s)
+    s = s or {}
+    return table.concat(
+        {
+            s.roundsPlayed or 0,
+            s.roundWins or 0,
+            s.seriesPlayed or 0,
+            s.seriesWins or 0,
+            s.deaths or 0,
+            s.bonusesCollected or 0,
+            s.equippedAura or 0
+        },
+        ";"
+    )
+end
+
+function deserializeStats(data)
+    if not data or data == "" then
+        return nil
+    end
+
+    local values = {}
+    for part in string.gmatch(data, "[^;]+") do
+        table.insert(values, tonumber(part) or 0)
+    end
+
+    return {
+        roundsPlayed = values[1] or 0,
+        roundWins = values[2] or 0,
+        seriesPlayed = values[3] or 0,
+        seriesWins = values[4] or 0,
+        deaths = values[5] or 0,
+        bonusesCollected = values[6] or 0,
+        equippedAura = values[7] or 0
+    }
+end
+
+function savePlayerStats(playerName)
+    initStats(playerName)
+    if system and system.savePlayerData then
+        system.savePlayerData(playerName, serializeStats(playerStats[playerName]))
+    end
+end
+
+function loadPlayerStats(playerName)
+    if system and system.loadPlayerData then
+        system.loadPlayerData(playerName)
+    else
+        initStats(playerName)
+    end
+end
+
+-- ---------------------------------------------------------------
+-- HELPERS DE ESTADÍSTICAS
+-- ---------------------------------------------------------------
+function initStats(playerName)
+    if playerStats[playerName] == nil then
+        playerStats[playerName] = {
+            roundsPlayed = 0,
+            roundWins = 0,
+            seriesPlayed = 0,
+            seriesWins = 0, -- MVP
+            deaths = 0,
+            bonusesCollected = 0,
+            equippedAura = 0 -- 0 = auto (la más alta desbloqueada)
+        }
+    end
+end
+
+function eventPlayerLeft(playerName)
+    if playerStats[playerName] then
+        savePlayerStats(playerName)
+    end
+
+    seriesRoundsSeen[playerName] = nil
+    seriesRoundsMoved[playerName] = nil
+
+    -- Limpieza de UI
+    if leaderboardOpen and leaderboardOpen[playerName] then
+        hideLeaderboard(playerName)
+    end
+    if profileOpen and profileOpen[playerName] then
+        hideProfile(playerName)
+    end
+    if helpOpen and helpOpen[playerName] then
+        hideHelp(playerName)
+    end
+
+    -- Actualizar lista de vivos inmediatamente
+    updateAliveHUD()
+end
+
+function updateRoundStatsFlag()
+    if roundStatsEnabled then
+        return
+    end
+
+    local count = 0
+    for _ in pairs(playersMovedThisRound) do
+        count = count + 1
+    end
+
+    if count >= minActiveForStats then
+        roundStatsEnabled = true
+        seriesHadValidRound = true
+        -- Ahora sí contamos la ronda para todos los presentes
+        for name in pairs(tfm.get.room.playerList) do
+            addStat(name, "roundsPlayed", 1)
+        end
+    end
+end
+
+function markPlayerMoved(playerName)
+    if not playerName then
+        return
+    end
+    if not playersMovedThisRound[playerName] then
+        playersMovedThisRound[playerName] = true
+        updateRoundStatsFlag()
+    end
+end
+
+function recordSeriesActivity()
+    for name in pairs(tfm.get.room.playerList) do
+        seriesRoundsSeen[name] = (seriesRoundsSeen[name] or 0) + 1
+        if playersMovedThisRound[name] then
+            seriesRoundsMoved[name] = (seriesRoundsMoved[name] or 0) + 1
+        end
+    end
+end
+
+
+function addStat(playerName, key, amount)
+    initStats(playerName)
+    playerStats[playerName][key] = (playerStats[playerName][key] or 0) + amount
+    savePlayerStats(playerName)
+
+    if key == "roundWins" then
+        checkAuraUnlocks(playerName, true)
+    end
+end
+
+function splitPlayerTag(name)
+    local hash = string.find(name, "#", 1, true)
+    if hash then
+        return string.sub(name, 1, hash - 1), string.sub(name, hash)
+    end
+    return name, ""
+end
+
+function formatWinRatio(wins, rounds)
+    wins = wins or 0
+    rounds = rounds or 0
+    if rounds <= 0 then
+        return wins, "0%"
+    end
+    local pct = math.floor((wins / rounds) * 1000 + 0.5) / 10
+    if pct == math.floor(pct) then
+        return wins, math.floor(pct) .. "%"
+    end
+    return wins, string.format("%.1f", pct) .. "%"
+end
+
+function statValue(s, tab)
+    if tab == "survives" then
+        return math.max(0, (s.roundsPlayed or 0) - (s.deaths or 0))
+    elseif tab == "deaths" then
+        return s.deaths or 0
+    elseif tab == "rounds" then
+        return s.roundsPlayed or 0
+    elseif tab == "bonuses" then
+        return s.bonusesCollected or 0
+    end
+    return s.roundWins or 0
+end
+
+function getSortedStats(tab)
+    local list = {}
+    for name, s in pairs(playerStats) do
+        table.insert(list, {name = name, stats = s, value = statValue(s, tab)})
+    end
+
+    table.sort(
+        list,
+        function(a, b)
+            if a.value == b.value then
+                return a.name < b.name
+            end
+            return a.value > b.value
+        end
+    )
+
+    return list
+end
+
+function medalRankText(rank)
+    if rank == 1 then
+        return "<font size='10' color='#FFD700'><b>#1</b></font>"
+    elseif rank == 2 then
+        return "<font size='10' color='#E2E8F0'><b>#2</b></font>"
+    elseif rank == 3 then
+        return "<font size='10' color='#FB923C'><b>#3</b></font>"
+    end
+    return "<font size='9' color='#64748B'><b>#" .. rank .. "</b></font>"
+end
+
+function lbSortHeader(tab, id, label)
+    if tab == id then
+        return "<a href='event:lb_sort_" .. id .. "'><font size='9' color='#FFD700'><b>" .. label .. "</b></font></a>"
+    end
+    return "<a href='event:lb_sort_" .. id .. "'><font size='9' color='#8BA3C7'>" .. label .. "</font></a>"
+end
+
+-- ---------------------------------------------------------------
+-- INTERFAZ DEL LEADERBOARD
+-- ---------------------------------------------------------------
+function clearLeaderboardUI(playerName)
+    local ids = {
+        uiLeaderboardBg,
+        uiLeaderboardFrame,
+        uiLeaderboardTitle,
+        uiLeaderboardClose,
+        uiLeaderboardTabs,
+        uiLeaderboardSub,
+        uiLeaderboardHeadBg,
+        uiLeaderboardColRank,
+        uiLeaderboardColName,
+        uiLeaderboardColWins,
+        uiLeaderboardColSurv,
+        uiLeaderboardColDeath,
+        uiLeaderboardColRound,
+        uiLeaderboardColBonus,
+        uiLeaderboardEmpty,
+        uiLeaderboardFooter,
+        uiLeaderboardPageDots
+    }
+    for i = 1, #ids do
+        ui.removeTextArea(ids[i], playerName)
+    end
+    for i = 0, LB_PAGE_SIZE - 1 do
+        ui.removeTextArea(LB_ROW_ID + i, playerName)
+    end
+    for i = 0, (LB_PAGE_SIZE * 7) - 1 do
+        ui.removeTextArea(LB_CELL_ID + i, playerName)
+    end
+end
+
+function hideLeaderboard(playerName)
+    leaderboardOpen[playerName] = false
+    clearLeaderboardUI(playerName)
+end
+
+function drawLeaderboardChrome(playerName)
+    -- Borde neón exterior
+    ui.addTextArea(uiLeaderboardFrame, "", playerName, 48, 14, 704, 372, 0x060A13, 0x00E5FF, 0.94, true)
+    -- Tarjeta interior
+    ui.addTextArea(uiLeaderboardBg, "", playerName, 52, 18, 696, 364, 0x0B1220, 0x1E293B, 0.98, true)
+
+    -- Título
+    ui.addTextArea(
+        uiLeaderboardTitle,
+        "<p align='center'><font size='15' face='Verdana' color='#FFD700'><b>LEADERBOARD</b></font></p>",
+        playerName,
+        160,
+        22,
+        480,
+        24,
+        0,
+        0,
+        0,
+        true
+    )
+
+    -- Botón Cerrar [X]
+    ui.addTextArea(
+        uiLeaderboardClose,
+        "<p align='center'><a href='event:lb_close'><font size='12' color='#F87171'><b>[X]</b></font></a></p>",
+        playerName,
+        710,
+        22,
+        32,
+        22,
+        0,
+        0,
+        0,
+        true
+    )
+end
+
+function showLeaderboard(playerName)
+    leaderboardOpen[playerName] = true
+    clearLeaderboardUI(playerName)
+
+    local tab = leaderboardTab[playerName] or "wins"
+    drawLeaderboardChrome(playerName)
+
+    local list = getSortedStats(tab)
+    local total = #list
+    local totalPages = math.max(1, math.ceil(total / LB_PAGE_SIZE))
+    local page = leaderboardPage[playerName] or 1
+    if page > totalPages then
+        page = totalPages
+    end
+    if page < 1 then
+        page = 1
+    end
+    leaderboardPage[playerName] = page
+
+    local myRank = "-"
+    for i, entry in ipairs(list) do
+        if entry.name == playerName then
+            myRank = i
+            break
+        end
+    end
+
+    local myStats =
+        playerStats[playerName] or {roundWins = 0, roundsPlayed = 0, deaths = 0, seriesWins = 0, bonusesCollected = 0}
+    local myWins = myStats.roundWins or 0
+    local myRounds = myStats.roundsPlayed or 0
+    local myDeaths = myStats.deaths or 0
+    local mySurvives = math.max(0, myRounds - myDeaths)
+    local myMVP = myStats.seriesWins or 0
+    local _, myWinRatio = formatWinRatio(myWins, myRounds)
+    local myNick, _ = splitPlayerTag(playerName)
+
+    -- Resumen superior personal (Ribbon)
+    ui.addTextArea(
+        uiLeaderboardSub,
+        "<p align='center'><font size='9' color='#94A3B8'>YOU: <font color='#38BDF8'><b>" ..
+            myNick ..
+                "</b></font>" ..
+                    " | RANK: <font color='#FFD700'><b>#" ..
+                        myRank ..
+                            "</b></font>" ..
+                                " | WINS: <font color='#4ADE80'><b>" ..
+                                    myWins ..
+                                        "</b></font> <font color='#64748B'>(" ..
+                                            myWinRatio ..
+                                                ")</font>" ..
+                                                    " | SURVIVES: <font color='#38BDF8'><b>" ..
+                                                        mySurvives ..
+                                                            "</b></font>" ..
+                                                                " | MVP: <font color='#F43F5E'><b>" ..
+                                                                    myMVP .. "</b></font></font></p>",
+        playerName,
+        58,
+        46,
+        684,
+        18,
+        0,
+        0,
+        0,
+        true
+    )
+
+    -- Pestañas de categorías
+    local tabWins =
+        (tab == "wins") and "<font color='#FFD700'><b>[ WINS ]</b></font>" or
+        "<a href='event:lb_sort_wins'><font color='#94A3B8'>WINS</font></a>"
+    local tabSurv =
+        (tab == "survives") and "<font color='#38BDF8'><b>[ SURVIVES ]</b></font>" or
+        "<a href='event:lb_sort_survives'><font color='#94A3B8'>SURVIVES</font></a>"
+    local tabDeath =
+        (tab == "deaths") and "<font color='#F87171'><b>[ DEATHS ]</b></font>" or
+        "<a href='event:lb_sort_deaths'><font color='#94A3B8'>DEATHS</font></a>"
+    local tabRound =
+        (tab == "rounds") and "<font color='#A78BFA'><b>[ ROUNDS ]</b></font>" or
+        "<a href='event:lb_sort_rounds'><font color='#94A3B8'>ROUNDS</font></a>"
+    local tabBonus =
+        (tab == "bonuses") and "<font color='#FBBF24'><b>[ BONUS ]</b></font>" or
+        "<a href='event:lb_sort_bonuses'><font color='#94A3B8'>BONUS</font></a>"
+
+    ui.addTextArea(
+        uiLeaderboardTabs,
+        "<p align='center'><font size='10'>" ..
+            tabWins .. " " .. tabSurv .. " " .. tabDeath .. " " .. tabRound .. " " .. tabBonus .. "</font></p>",
+        playerName,
+        58,
+        65,
+        684,
+        20,
+        0,
+        0,
+        0,
+        true
+    )
+
+    -- Encabezados de Columnas
+    ui.addTextArea(uiLeaderboardHeadBg, "", playerName, 58, 86, 684, 22, 0x131F37, 0x243B61, 0.90, true)
+    ui.addTextArea(
+        uiLeaderboardColRank,
+        "<p align='center'><font size='9' color='#CBD5E1'><b>#</b></font></p>",
+        playerName,
+        58,
+        86,
+        46,
+        22,
+        0,
+        0,
+        0,
+        true
+    )
+    ui.addTextArea(
+        uiLeaderboardColName,
+        "<font size='9' color='#CBD5E1'><b>PLAYER</b></font>",
+        playerName,
+        106,
+        88,
+        168,
+        20,
+        0,
+        0,
+        0,
+        true
+    )
+    ui.addTextArea(
+        uiLeaderboardColWins,
+        "<p align='center'>" .. lbSortHeader(tab, "wins", "WINS (RATIO)") .. "</p>",
+        playerName,
+        276,
+        86,
+        116,
+        22,
+        0,
+        0,
+        0,
+        true
+    )
+    ui.addTextArea(
+        uiLeaderboardColSurv,
+        "<p align='center'>" .. lbSortHeader(tab, "survives", "SURVIVES") .. "</p>",
+        playerName,
+        394,
+        86,
+        76,
+        22,
+        0,
+        0,
+        0,
+        true
+    )
+    ui.addTextArea(
+        uiLeaderboardColDeath,
+        "<p align='center'>" .. lbSortHeader(tab, "deaths", "DEATHS") .. "</p>",
+        playerName,
+        472,
+        86,
+        72,
+        22,
+        0,
+        0,
+        0,
+        true
+    )
+    ui.addTextArea(
+        uiLeaderboardColRound,
+        "<p align='center'>" .. lbSortHeader(tab, "rounds", "ROUNDS") .. "</p>",
+        playerName,
+        546,
+        86,
+        72,
+        22,
+        0,
+        0,
+        0,
+        true
+    )
+    ui.addTextArea(
+        uiLeaderboardColBonus,
+        "<p align='center'>" .. lbSortHeader(tab, "bonuses", "BONUS") .. "</p>",
+        playerName,
+        620,
+        86,
+        72,
+        22,
+        0,
+        0,
+        0,
+        true
+    )
+
+    local startIndex = (page - 1) * LB_PAGE_SIZE + 1
+    local rowH = 23
+    local rowY = 111
+
+    if total == 0 then
+        ui.addTextArea(
+            uiLeaderboardEmpty,
+            "<p align='center'><br><font size='12' color='#94A3B8'><i>No records yet. Play to claim the top rank!</i></font></p>",
+            playerName,
+            58,
+            160,
+            684,
+            60,
+            0,
+            0,
+            0,
+            true
+        )
+    else
+        for row = 0, LB_PAGE_SIZE - 1 do
+            local i = startIndex + row
+            local y = rowY + row * rowH
+            local entry = list[i]
+
+            if entry then
+                local isSelf = (entry.name == playerName)
+                local rowBg = 0x0F172A
+                local rowBorder = 0x1E293B
+                local rowAlpha = 0.70
+
+                -- Colores de Podio
+                if i == 1 then
+                    rowBg = 0x231B0C
+                    rowBorder = 0x854D0E
+                    rowAlpha = 0.90
+                elseif i == 2 then
+                    rowBg = 0x16202E
+                    rowBorder = 0x475569
+                    rowAlpha = 0.85
+                elseif i == 3 then
+                    rowBg = 0x221610
+                    rowBorder = 0x78350F
+                    rowAlpha = 0.85
+                elseif (row % 2 == 1) then
+                    rowBg = 0x0B1220
+                end
+
+                -- Fila propia resaltada
+                if isSelf then
+                    rowBg = 0x0E2C3D
+                    rowBorder = 0x06B6D4
+                    rowAlpha = 0.95
+                end
+
+                ui.addTextArea(LB_ROW_ID + row, "", playerName, 58, y, 684, rowH, rowBg, rowBorder, rowAlpha, true)
+
+                local s = entry.stats
+                local wins = s.roundWins or 0
+                local rounds = s.roundsPlayed or 0
+                local deaths = s.deaths or 0
+                local bonuses = s.bonusesCollected or 0
+                local survives = math.max(0, rounds - deaths)
+                local nick, tag = splitPlayerTag(entry.name)
+                if #nick > 13 then
+                    nick = string.sub(nick, 1, 12) .. ".."
+                end
+
+                local nameColor = isSelf and "#4ADE80" or "#F8FAFC"
+                local tagColor = isSelf and "#86EFAC" or "#64748B"
+                local mvpIcon = (mvpPlayer == entry.name) and "<font color='#EF4444'>[MVP] </font>" or ""
+                local youTag = isSelf and " <font size='8' color='#22D3EE'>(YOU)</font>" or ""
+
+                local winNum, pctStr = formatWinRatio(wins, rounds)
+                local pctColor = "#94A3B8"
+                if rounds > 0 then
+                    local pctVal = (wins / rounds) * 100
+                    if pctVal >= 40 then
+                        pctColor = "#4ADE80"
+                    elseif pctVal >= 20 then
+                        pctColor = "#38BDF8"
+                    end
+                end
+
+                local cell = LB_CELL_ID + row * 7
+                -- Rank
+                ui.addTextArea(
+                    cell,
+                    "<p align='center'>" .. medalRankText(i) .. "</p>",
+                    playerName,
+                    58,
+                    y + 1,
+                    46,
+                    rowH,
+                    0,
+                    0,
+                    0,
+                    true
+                )
+                -- Nombre
+                ui.addTextArea(
+                    cell + 1,
+                    mvpIcon ..
+                        "<font size='10' color='" ..
+                            nameColor ..
+                                "'><b>" ..
+                                    nick ..
+                                        "</b></font><font size='8' color='" ..
+                                            tagColor .. "'>" .. tag .. "</font>" .. youTag,
+                    playerName,
+                    106,
+                    y + 2,
+                    168,
+                    rowH,
+                    0,
+                    0,
+                    0,
+                    true
+                )
+                -- Victorias
+                ui.addTextArea(
+                    cell + 2,
+                    "<p align='center'><font size='10' color='#FFD700'><b>" ..
+                        winNum .. "</b></font> <font size='8' color='" .. pctColor .. "'>(" .. pctStr .. ")</font></p>",
+                    playerName,
+                    276,
+                    y + 1,
+                    116,
+                    rowH,
+                    0,
+                    0,
+                    0,
+                    true
+                )
+                -- Survives
+                ui.addTextArea(
+                    cell + 3,
+                    "<p align='center'><font size='10' color='#38BDF8'><b>" .. survives .. "</b></font></p>",
+                    playerName,
+                    394,
+                    y + 1,
+                    76,
+                    rowH,
+                    0,
+                    0,
+                    0,
+                    true
+                )
+                -- Deaths
+                ui.addTextArea(
+                    cell + 4,
+                    "<p align='center'><font size='10' color='#F87171'><b>" .. deaths .. "</b></font></p>",
+                    playerName,
+                    472,
+                    y + 1,
+                    72,
+                    rowH,
+                    0,
+                    0,
+                    0,
+                    true
+                )
+                -- Rounds
+                ui.addTextArea(
+                    cell + 5,
+                    "<p align='center'><font size='10' color='#94A3B8'>" .. rounds .. "</font></p>",
+                    playerName,
+                    546,
+                    y + 1,
+                    72,
+                    rowH,
+                    0,
+                    0,
+                    0,
+                    true
+                )
+                -- Bonus
+                ui.addTextArea(
+                    cell + 6,
+                    "<p align='center'><font size='10' color='#FBBF24'><b>" .. bonuses .. "</b></font></p>",
+                    playerName,
+                    620,
+                    y + 1,
+                    72,
+                    rowH,
+                    0,
+                    0,
+                    0,
+                    true
+                )
+            end
+        end
+    end
+
+    -- Paginación y botones [< PREV] [1] [2]... [NEXT >]
+    local dots = ""
+    for p = 1, totalPages do
+        if p > 8 then
+            dots = dots .. "<font size='9' color='#475569'>+ </font>"
+            break
+        end
+        if p == page then
+            dots = dots .. "<font size='10' color='#FFD700'><b>[" .. p .. "]</b></font> "
+        else
+            dots =
+                dots .. "<a href='event:lb_page_" .. p .. "'><font size='10' color='#64748B'>[" .. p .. "]</font></a> "
+        end
+    end
+
+    local prevLink =
+        (page > 1) and "<a href='event:lb_prev'><font size='10' color='#38BDF8'><b>&lt; PREV</b></font></a>" or
+        "<font size='10' color='#334155'>&lt; PREV</font>"
+    local nextLink =
+        (page < totalPages) and "<a href='event:lb_next'><font size='10' color='#38BDF8'><b>NEXT &gt;</b></font></a>" or
+        "<font size='10' color='#334155'>NEXT &gt;</font>"
+
+    ui.addTextArea(
+        uiLeaderboardPageDots,
+        "<p align='center'>" .. prevLink .. " " .. dots .. " " .. nextLink .. "</p>",
+        playerName,
+        160,
+        306,
+        480,
+        24,
+        0,
+        0,
+        0,
+        true
+    )
+
+    ui.addTextArea(
+        uiLeaderboardFooter,
+        "<p align='center'><font size='8' color='#64748B'>Page <b>" ..
+            page ..
+                "</b> / " ..
+                    totalPages .. " - <b>" .. total .. "</b> Total Players - Press <b>[L]</b> to close</font></p>",
+        playerName,
+        58,
+        332,
+        684,
+        18,
+        0,
+        0,
+        0,
+        true
+    )
+end
+
+function toggleLeaderboard(playerName)
+    if leaderboardOpen[playerName] then
+        hideLeaderboard(playerName)
+    else
+        if skinsOpen[playerName] then
+            hideSkins(playerName)
+        end
+        leaderboardTab[playerName] = leaderboardTab[playerName] or "wins"
+        leaderboardPage[playerName] = leaderboardPage[playerName] or 1
+        showLeaderboard(playerName)
+    end
+end
+
+function newBonus()
+    tBonus = 0
+    bonusList = {}
+    for i = 1, 4 do
+        local b = {}
+        local chance = math.random(1, 100)
+             if chance <= 35 then
+            b.index = 5 -- Wind (35% de chance)
+        else
+            b.index = math.random(1, 6)
+        end
+        b.x = math.random(40, 760)
+        b.y = math.random(60, 360)
+        table.insert(bonusList, b)
+    end
+end
+
+function startMeteorShower()
+    setMapTitle("METEOR SHOWER!")
+
+    for i = 1, 20 do
+        local id = 2000 + i
+        local x = math.random(40, 760)
+        local y = math.random(-120, -30)
+
+        tfm.exec.addPhysicObject(
+            id,
+            x,
+            y,
+            {
+                type = 4,
+                height = 20,
+                width = 20,
+                angle = math.random(0, 360),
+                friction = 0.6,
+                restitution = 0.15,
+                dynamic = true
+            }
+        )
+
+        -- Guardamos el objeto para borrarlo después de 6 segundos
+        table.insert(
+            tempObjects,
+            {
+                id = id,
+                timer = 6
+            }
+        )
+
+        -- Partículas
+        tfm.exec.displayParticle(13, x, y, 0, 1.2, 0, 0, nil)
+        tfm.exec.displayParticle(3, x, y, math.random(-1, 1), 1.8, 0, 0, nil)
+    end
+end
+
+function startWind()
+    setMapTitle("STRONG WIND!")
+
+    local direction = math.random(1, 2)
+    local force = direction == 1 and -60 or 60
+    for playerName, player in pairs(tfm.get.room.playerList) do
+        if player.isDead == false and not shieldPlayers[playerName] then
+            tfm.exec.movePlayer(playerName, 0, 0, true, force, -10, false)
+            tfm.exec.displayParticle(16, player.x, player.y, force / 30, 0, 0, 0, nil)
+            tfm.exec.displayParticle(16, player.x, player.y - 10, force / 25, 0, 0, 0, nil)
+        end
+    end
+end
+
+function startTornado()
+    setMapTitle("TORNADO!")
+    tornadoActive = true
+    tornadoTimer = 0
+    tornadoX = math.random(180, 620)
+    tornadoY = math.random(140, 260)
+end
+
+function startEclipse()
+    setMapTitle("ECLIPSE!")
+
+    eclipseActive = true
+    eclipseTimer = 0
+    eclipseCount = eclipseCount + 1
+    eclipseOverlay(0.85)
+end
+
+function setMapTitle(title)
+    -- Desactivado: ya no mostramos texto en el nombre del mapa.
+end
+
+function updateMVPColor()
+    for name in pairs(tfm.get.room.playerList) do
+        tfm.exec.setNameColor(name, 0xFFFFFF)
+    end
+
+    if mvpPlayer and tfm.get.room.playerList[mvpPlayer] then
+        tfm.exec.setNameColor(mvpPlayer, 0xFF0000)
+        showMVPCrown(mvpPlayer)
+    else
+        removeMVPCrown()
+    end
+end
+
+function drawZoneWarning(secondsLeft)
+    local text =
+        [[
+<p align='center'>
+<font size='9' color='#FF5555'><b>[!] ZONE [!]</b></font>
+<br>
+<font size='16' face='Lucida Console' color='#FF5555'><b>CLOSING IN</b></font>
+<br>
+<font size='9' color='#CCCCCC'>Stay inside the safe area!</font>
+<br>
+<font size='20' color='#FF5555'><b>]] ..
+        secondsLeft .. [[</b></font>
+</p>
+]]
+
+    ui.addTextArea(uiZoneWarning, text, nil, 260, 305, 280, 80, 1, 0xFFFFFF, 0.65, true)
+end
+
+function setMVP(playerName)
+    mvpPlayer = playerName
+
+    updateMVPColor()
+
+    if playerName then
+        addStat(playerName, "seriesWins", 1)
+       tfm.exec.chatMessage("<R>[MVP]</R> <V>" .. playerName .. "</V> is the MVP of the next series!")
+        setMapTitle("MVP: " .. playerName)
+    else
+        removeMVPCrown()
+    end
+end
+
+function setAdminColor(playerName)
+    -- Ya no cambiamos el color
+end
+
+-- ========== MVP CROWN ==========
+function showMVPCrown(playerName)
+    if not playerName then
+        return
+    end
+    local player = tfm.get.room.playerList[playerName]
+    if not player or player.isDead then
+        return
+    end
+
+    if mvpCrownImageId then
+        tfm.exec.removeImage(mvpCrownImageId)
+        mvpCrownImageId = nil
+    end
+
+    -- "$" + playerName ancla la imagen al ratón
+    mvpCrownImageId =
+        tfm.exec.addImage(MVP_CROWN_PNG, "$" .. playerName, 0, -25, nil, 0.40, 0.40, 0, 1, 0.5, 1.0, false)
+end
+
+function removeMVPCrown()
+    if mvpCrownImageId then
+        tfm.exec.removeImage(mvpCrownImageId)
+        mvpCrownImageId = nil
+    end
+end
+
+-- ========== DOUBLE JUMP HUD ==========
+lastDoubleJumpHUD = {}
+
+function updateDoubleJumpHUD(playerName)
+    local player = tfm.get.room.playerList[playerName]
+    if not player or player.isDead or inLobby or gameEnded or isMenuOpen(playerName) then
+        if lastDoubleJumpHUD[playerName] ~= nil then
+            ui.removeTextArea(uiDoubleJumpHUD, playerName)
+            lastDoubleJumpHUD[playerName] = nil
+        end
+        return
+    end
+
+    local cd = doubleJumpCooldown[playerName] or 0
+    local text = ""
+    local borderColor = 0x00E5FF
+    local bgColor = 0x08101C
+
+    if spawnPlatformActive then
+        text =
+            "<p align='center'><font size='9' color='#64748B'><b>SPACE 2x</b></font><br><font size='8' color='#94A3B8'>WAIT</font></p>"
+        borderColor = 0x334155
+    elseif cd <= 0 then
+        text =
+            "<p align='center'><font size='9' color='#38BDF8'><b>SPACE 2x</b></font><br><font size='9' color='#00FF88'><b>READY</b></font></p>"
+        borderColor = 0x00E5FF
+    else
+        local sec = math.ceil(cd)
+        text =
+            "<p align='center'><font size='9' color='#94A3B8'><b>SPACE 2x</b></font><br><font size='9' color='#F59E0B'><b>" ..
+            sec .. "s</b></font></p>"
+        borderColor = 0x475569
+    end
+
+    if lastDoubleJumpHUD[playerName] ~= text then
+       ui.addTextArea(uiDoubleJumpHUD, text, playerName, -70, 220, 60, 34, bgColor, borderColor, 0.75, true)
+    end
+end
+
+lastSnowballHUD = {}
+
+function updateSnowballHUD(playerName)
+    local player = tfm.get.room.playerList[playerName]
+    if not player or player.isDead or inLobby or gameEnded or isMenuOpen(playerName) then
+        if lastSnowballHUD[playerName] ~= nil then
+            ui.removeTextArea(uiSnowballHUD, playerName)
+            lastSnowballHUD[playerName] = nil
+        end
+        return
+    end
+
+    local cd = snowballCooldown[playerName] or 0
+    local text = ""
+    local borderColor = 0x7DD3FC
+    local bgColor = 0x08101C
+
+    if spawnPlatformActive then
+        text =
+            "<p align='center'><font size='9' color='#64748B'><b>SNOW</b></font><br><font size='8' color='#94A3B8'>WAIT</font></p>"
+        borderColor = 0x334155
+    elseif cd <= 0 then
+        text =
+            "<p align='center'><font size='9' color='#7DD3FC'><b>SNOW</b></font><br><font size='9' color='#00FF88'><b>READY</b></font></p>"
+        borderColor = 0x7DD3FC
+    else
+        local sec = math.ceil(cd)
+        text =
+            "<p align='center'><font size='9' color='#94A3B8'><b>SNOW</b></font><br><font size='9' color='#F59E0B'><b>" ..
+            sec .. "s</b></font></p>"
+        borderColor = 0x475569
+    end
+
+    if lastSnowballHUD[playerName] ~= text then
+        ui.addTextArea(uiSnowballHUD, text, playerName, -70, 180, 60, 34, bgColor, borderColor, 0.75, true)
+        lastSnowballHUD[playerName] = text
+    end
+end
+
+-- ========== ALIVE MICE HUD ==========
+lastAliveHUDText = nil
+lastAliveHUDMenuState = {}
+
+function updateAliveHUD()
+    -- HUD de Alive eliminado definitivamente.
+    ui.removeTextArea(uiAliveHUD, nil)
+end
+
+function showLobbyHUD()
+    local mvpText = "None"
+    local mvpColor = "#FF4444"
+
+    if mvpPlayer then
+        mvpText = mvpPlayer
+    end
+
+    local statusText = ""
+    if lobbyPaused then
+        statusText =
+            [[
+<br><font size='16' color='#FF5555'><b>PAUSED</b></font>
+<br><font size='11' color='#AAAAAA'>Waiting for players...</font>
+]]
+    else
+        statusText =
+            [[
+<br><font size='14' color='#FFFFFF'>Starting in</font>
+<br><font size='28' color='#00FF88'><b>]] ..
+            math.ceil(lobbyTimer) .. [[</b></font>
+]]
+    end
+
+    local text =
+        [[
+<p align='center'>
+<font size='18' face='Lucida Console' color='#FFD700'><b>LOBBY</b></font>
+]] ..
+        statusText ..
+            [[
+<br><br>
+<font size='12' color='#AAAAAA'>Current MVP</font>
+<br>
+<font size='14' color=']] ..
+                mvpColor ..
+                    [['><b>]] ..
+                        mvpText ..
+                            [[</b></font>
+<br><br>
+<font size='10' color='#888888'>Get ready for the next series of 6 rounds</font>
+</p>
+]]
+
+    ui.addTextArea(uiLobby, text, nil, 250, 100, 300, 220, 0x111111, 0x555555, 0.95, true)
+end
+
+-- =====================================================================
+-- PROFILE (P)
+-- =====================================================================
+
+uiProfileBg = 820
+uiProfileTitle = 821
+uiProfileClose = 822
+uiProfileBody = 823
+uiProfileRankBadge = 824
+uiProfileBar = 825
+
+profileOpen = {}
+profileSubject = {}
+
+-- ---------------------------------------------------------------
+-- PROFILE
+-- ---------------------------------------------------------------
+function hideProfile(playerName)
+    profileOpen[playerName] = false
+    profileSubject[playerName] = nil
+    ui.removeTextArea(uiProfileBg, playerName)
+    ui.removeTextArea(uiProfileTitle, playerName)
+    ui.removeTextArea(uiProfileClose, playerName)
+    ui.removeTextArea(uiProfileRankBadge, playerName)
+    ui.removeTextArea(uiProfileBody, playerName)
+    ui.removeTextArea(uiProfileBar, playerName)
+end
+
+function getRank(wins)
+    if wins >= 2000 then
+        return "S", "#FFD700"
+    elseif wins >= 1600 then
+        return "A", "#38BDF8"
+    elseif wins >= 900 then
+        return "B", "#00FF88"
+    elseif wins >= 400 then
+        return "C", "#F59E0B"
+    elseif wins >= 100 then
+        return "D", "#AAAAAA"
+    else
+        return "F", "#777777"
+    end
+end
+
+function findPlayerStatsName(query)
+    local lowerQuery = string.lower(query)
+    for name, _ in pairs(playerStats) do
+        if string.lower(name) == lowerQuery then
+            return name
+        end
+    end
+    for name, _ in pairs(tfm.get.room.playerList) do
+        if string.lower(name) == lowerQuery then
+            return name
+        end
+    end
+    return nil
+end
+
+-- viewerName = a quién se le muestra el panel (siempre quien lo pidió)
+-- subjectName = de quién son las stats mostradas (por defecto, el mismo viewer)
+function showProfile(viewerName, subjectName)
+    subjectName = subjectName or viewerName
+    profileOpen[viewerName] = true
+    profileSubject[viewerName] = subjectName
+    initStats(subjectName)
+
+    local s = playerStats[subjectName]
+    local rank, rankColor = getRank(s.roundWins)
+
+    local ratio = 0
+    if s.roundsPlayed > 0 then
+        ratio = math.floor((s.roundWins / s.roundsPlayed) * 100)
+    end
+    local survives = math.max(0, (s.roundsPlayed or 0) - (s.deaths or 0))
+
+    -- Progreso hacia el siguiente rango
+  local thresholds = {0, 100, 400, 900, 1600, 2000} -- F, D, C, B, A, S
+local rankNames = {"F", "D", "C", "B", "A", "S"}
+    local idx = 1
+    for i, t in ipairs(thresholds) do
+        if s.roundWins >= t then
+            idx = i
+        end
+    end
+
+    local barText = ""
+    if idx < #thresholds then
+        local cur = thresholds[idx]
+        local nxt = thresholds[idx + 1]
+        local span = nxt - cur
+        local progressed = s.roundWins - cur
+        local pct = math.min(1, progressed / span)
+        local filled = math.floor(pct * 18)
+        local bar = string.rep("#", filled) .. string.rep("-", 18 - filled)
+        barText =
+            "<font size='9' color='#88AACC'>Next rank (" ..
+            rankNames[idx + 1] ..
+                "):</font> " ..
+                    "<font size='9' color='#FFFFFF'>[" ..
+                        bar ..
+                            "]</font> " ..
+                                "<font size='9' color='#AAAAAA'>" .. progressed .. "/" .. span .. " wins</font>"
+    else
+        barText = "<p align='center'><font size='10' color='#FFD700'><b>MAX RANK REACHED</b></font></p>"
+    end
+
+    -- Panel (el color del borde cambia según el rango del jugador mostrado)
+    ui.addTextArea(uiProfileBg, "", viewerName, 190, 55, 420, 230, 0x0B1220, rankColor, 0.95, true)
+
+    -- Nombre (+ aviso si estás viendo el perfil de otro)
+    local viewingTag = ""
+    if subjectName ~= viewerName then
+        viewingTag = "&nbsp;<font size='9' color='#94A3B8'>(viewing)</font>"
+    end
+
+    ui.addTextArea(
+        uiProfileTitle,
+        "<p align='left'>&nbsp;&nbsp;<font size='13' face='Lucida Console' color='#FFFFFF'><b>" ..
+            subjectName .. "</b></font>" .. viewingTag .. "</p>",
+        viewerName,
+        200,
+        60,
+        300,
+        24,
+        0,
+        0,
+        0,
+        true
+    )
+
+    -- Insignia de rango
+    ui.addTextArea(
+        uiProfileRankBadge,
+        "<p align='center'><font size='12' color='" .. rankColor .. "'><b>" .. rank .. "</b></font></p>",
+        viewerName,
+        500,
+        58,
+        34,
+        24,
+        0x000000,
+        rankColor,
+        0.85,
+        true
+    )
+
+    -- Cerrar
+    ui.addTextArea(
+        uiProfileClose,
+        "<p align='right'><a href='event:profile_close'><font size='14' color='#FF5555'><b>X</b></font></a></p>",
+        viewerName,
+        565,
+        58,
+        35,
+        24,
+        0,
+        0,
+        0,
+        true
+    )
+
+    -- Cuerpo
+    local body =
+        "<font size='10' color='#7FDBFF'><b>GENERAL</b></font><br>" ..
+        "<font size='10' color='#AAAAAA'>Rounds Played:</font> <font size='10' color='#FFFFFF'><b>" ..
+            s.roundsPlayed ..
+                "</b></font>" ..
+                    "&nbsp;&nbsp;&nbsp;<font size='10' color='#AAAAAA'>Won:</font> <font size='10' color='#00FF88'><b>" ..
+                        s.roundWins ..
+                            "</b></font>" ..
+                                "&nbsp;&nbsp;&nbsp;<font size='10' color='#AAAAAA'>Ratio:</font> <font size='10' color='#4FC3F7'><b>" ..
+                                    ratio ..
+                                        "%</b></font><br>" ..
+                                            "<font size='10' color='#AAAAAA'>Survives:</font> <font size='10' color='#38BDF8'><b>" ..
+                                                survives ..
+                                                    "</b></font>" ..
+                                                        "&nbsp;&nbsp;&nbsp;<font size='10' color='#AAAAAA'>Deaths:</font> <font size='10' color='#FF5555'><b>" ..
+                                                            s.deaths ..
+                                                                "</b></font>" ..
+                                                                    "<br><hr>" ..
+                                                                        "<font size='10' color='#7FDBFF'><b>SERIES</b></font><br>" ..
+                                                                            "<font size='10' color='#AAAAAA'>Series Played:</font> <font size='10' color='#FFFFFF'><b>" ..
+                                                                                s.seriesPlayed ..
+                                                                                    "</b></font>" ..
+                                                                                        "&nbsp;&nbsp;&nbsp;<font size='10' color='#AAAAAA'>Times MVP:</font> <font size='10' color='#FFD700'><b>" ..
+                                                                                            s.seriesWins ..
+                                                                                                "</b></font>" ..
+                                                                                                    "<br><hr>" ..
+                                                                                                        "<font size='10' color='#AAAAAA'>Bonuses Collected:</font> <font size='10' color='#A78BFA'><b>" ..
+                                                                                                            s.bonusesCollected ..
+                                                                                                                "</b></font>"
+
+    ui.addTextArea(uiProfileBody, body, viewerName, 205, 90, 390, 130, 0, 0, 0, true)
+
+    -- Barra de progreso al siguiente rango
+    ui.addTextArea(uiProfileBar, barText, viewerName, 205, 232, 390, 40, 0x0B1220, rankColor, 0.85, true)
+end
+
+function toggleProfile(playerName)
+    if profileOpen[playerName] then
+        hideProfile(playerName)
+    else
+        if leaderboardOpen[playerName] then
+            hideLeaderboard(playerName)
+        end
+        if skinsOpen[playerName] then
+            hideSkins(playerName)
+        end
+        showProfile(playerName, playerName)
+    end
+end
+
+-- =====================================================================
+-- HELP SYSTEM (press H)
+-- =====================================================================
+
+helpOpen = {}
+helpPage = {}
+
+uiHelpBg = 900
+uiHelpTitle = 901
+uiHelpBody = 902
+uiHelpTabs = 903
+uiHelpClose = 904
+
+local helpContent = {
+    welcome = [[
+<p align='center'><font size='14' color='#C4B5FD'><b>Welcome to Asteroids</b></font></p>
+<br>
+<font size='11' color='#E2E8F0'>A chaotic survival minigame where the ground tries to kill you.</font>
+<br><br>
+<font size='11' color='#CBD5E1'>Survive collapsing platforms, random disasters and the closing zone. Collect bonuses, use your double jump and endure the <font color='#FF1744'><b>Apocalypse</b></font>.</font>
+<br><br>
+<font size='11' color='#94A3B8'>Last mouse standing wins the round. Win the most rounds in a series of 6 to become the <font color='#FFD700'><b>MVP</b></font>!</font>
+<br><br>
+<p align='center'><font size='11' color='#A78BFA'><i>May the best survivor win.</i></font></p>
+]],
+    rules = [[
+<p align='center'><font size='14' color='#F87171'><b>Rules</b></font></p>
+<br>
+<font size='11' color='#E2E8F0'>• <font color='#F87171'><b>No hacks, macros or unfair advantages</b></font></font>
+<br>
+<font size='11' color='#E2E8F0'>• <font color='#F87171'><b>No insults, toxicity or harassment</b></font></font>
+<br>
+<font size='11' color='#E2E8F0'>• Respect other players and the staff</font>
+<br>
+<font size='11' color='#E2E8F0'>• Do not lag or disrupt the room on purpose</font>
+<br>
+<font size='11' color='#E2E8F0'>• AFK players are eliminated after 8 seconds</font>
+<br><br>
+<font size='11' color='#94A3B8'>Breaking the rules may result in a kick or ban.</font>
+<br><br>
+<font size='11' color='#CBD5E1'>Play fair. Survive smarter. Have fun.</font>
+]],
+    controls = [[
+<p align='center'><font size='13' color='#38BDF8'><b>Controls</b></font></p>
+<br>
+<font size='11' color='#FFD700'><b>SPACE</b></font> <font size='10' color='#E2E8F0'>— Double Jump (press twice) / Respawn</font>
+<br><br>
+<font size='11' color='#FFD700'><b>S</b></font> <font size='10' color='#AAAAAA'>or</font> <font size='11' color='#FFD700'><b>DOWN</b></font> <font size='10' color='#E2E8F0'>— Collect bonuses</font>
+<br><br>
+<font size='11' color='#FFD700'><b>C</b></font> <font size='10' color='#E2E8F0'>— Throw snowball (5s cooldown)</font>
+<br><br>
+<font size='11' color='#FFD700'><b>J</b></font> <font size='10' color='#E2E8F0'>— Grapple Hook: pull the nearest mouse to you (hold S/DOWN to pull yourself instead) (8s cooldown)</font>
+<br><br>
+<font size='11' color='#FFD700'><b>H</b></font> <font size='10' color='#E2E8F0'>— Open / close Help</font>
+<br><br>
+<font size='11' color='#FFD700'><b>L</b></font> <font size='10' color='#E2E8F0'>— Leaderboard</font>
+<br><br>
+<font size='11' color='#FFD700'><b>P</b></font> <font size='10' color='#E2E8F0'>— Profile</font>
+<br><br>
+<font size='11' color='#FFD700'><b>K</b></font> <font size='10' color='#E2E8F0'>— Key Configuration (rebind your keys)</font>
+<br><br>
+<font size='10' color='#94A3B8'>Arrows / WASD — Move</font>
+]],
+               news = [[
+<p align='center'><font size='14' color='#34D399'><b>News</b></font></p>
+<br>
+<font size='12' color='#A78BFA'><b>• UPCOMING: Aura Skins</b></font>
+<br>
+<font size='11' color='#E2E8F0'>A new cosmetic system is being reworked with HUD-based visuals instead of particles. Coming soon!</font>
+<br><br>
+<font size='12' color='#FFD700'><b>• NEW: Grapple Hook (J)</b></font>
+<br>
+<font size='11' color='#E2E8F0'>Pull the nearest mouse toward you, or hold S/DOWN while pressing J to pull yourself toward them instead. 8s cooldown, limited range.</font>
+<br><br>
+<font size='12' color='#FFD700'><b>• NEW: Custom Key Configuration</b></font>
+<br>
+<font size='11' color='#E2E8F0'>Press K to open the key config menu and rebind any action to your preferred key.</font>
+<br><br>
+<font size='12' color='#FFD700'><b>• NEW: Fairer MVP selection</b></font>
+<br>
+<font size='11' color='#E2E8F0'>The series MVP is now only crowned if at least one round had 6 or more active mice playing.</font>
+<br><br>
+<font size='12' color='#FFD700'><b>• Help Panel</b></font>
+<br>
+<font size='11' color='#E2E8F0'>Press H anytime to open this information panel.</font>
+<br><br>
+<font size='12' color='#FFD700'><b>• Double Jump on Space</b></font>
+<br>
+<font size='11' color='#E2E8F0'>Press SPACE twice quickly to double jump.</font>
+<br><br>
+<font size='12' color='#FFD700'><b>• Collect bonuses</b></font>
+<br>
+<font size='11' color='#E2E8F0'>Use S or Down Arrow near a bonus to collect it.</font>
+<br><br>
+<font size='12' color='#FFD700'><b>• Anti-AFK</b></font>
+<br>
+<font size='11' color='#E2E8F0'>Standing still for 8 seconds will eliminate you.</font>
+]],
+    rooms = [[
+<p align='center'><font size='14' color='#FBBF24'><b>Rooms</b></font></p>
+<br>
+<font size='11' color='#E2E8F0'>Join a room running the Asteroids module.</font>
+<br><br>
+<font size='11' color='#CBD5E1'>1. Wait in the lobby for the series to start</font>
+<br>
+<font size='11' color='#CBD5E1'>2. Survive the 6 rounds</font>
+<br>
+<font size='11' color='#CBD5E1'>3. Try to become the MVP of the series!</font>
+<br><br>
+<font size='11' color='#94A3B8'>Ask staff if you need the current room name.</font>
+]],
+       support = [[
+<p align='center'><font size='14' color='#FB7185'><b>Support</b></font></p>
+<br>
+<font size='11' color='#E2E8F0'>Need help or found a bug?</font>
+<br><br>
+<font size='11' color='#CBD5E1'>Credits:</font>
+<br>
+<font size='14' color='#FF4444'><b>Drekkemaus#0951</b></font> <font size='9' color='#FCA5A5'>(Creator)</font>
+<br>
+<font size='12' color='#FFD700'><b>Bk4#8219</b></font> <font size='9' color='#94A3B8'>(Collaborator)</font>
+<br><br><br>
+<font size='11' color='#E2E8F0'>Type <font color='#A78BFA'><b>!staff</b></font> to see who is online.</font>
+<br><br>
+<font size='11' color='#94A3B8'>Thank you for playing Asteroids!</font>
+]]
+}
+
+local helpTitles = {
+    welcome = "Welcome",
+    rules = "Rules",
+    controls = "Controls",
+    news = "News",
+    rooms = "Rooms",
+    support = "Support"
+}
+
+function hideHelp(playerName)
+    helpOpen[playerName] = false
+    ui.removeTextArea(uiHelpBg, playerName)
+    ui.removeTextArea(uiHelpTitle, playerName)
+    ui.removeTextArea(uiHelpBody, playerName)
+    ui.removeTextArea(uiHelpTabs, playerName)
+    ui.removeTextArea(uiHelpClose, playerName)
+end
+
+function isMenuOpen(playerName)
+    return leaderboardOpen[playerName] or profileOpen[playerName] or helpOpen[playerName] or configOpen[playerName] or skinsOpen[playerName]
+end
+
+function showHelp(playerName, page)
+    page = page or helpPage[playerName] or "welcome"
+    if page == "keys" then
+        page = "controls"
+    end
+    helpPage[playerName] = page
+    helpOpen[playerName] = true
+
+    if leaderboardOpen[playerName] then
+        hideLeaderboard(playerName)
+    end
+    if profileOpen[playerName] then
+        hideProfile(playerName)
+    end
+    if skinsOpen[playerName] then
+        hideSkins(playerName)
+    end
+
+    local body = helpContent[page] or helpContent.welcome
+
+    ui.addTextArea(uiHelpBg, "", playerName, 124, 30, 552, 338, 0x0B0F1A, 0x7C3AED, 0.96, true)
+
+    ui.addTextArea(
+        uiHelpClose,
+        "<p align='right'><a href='event:help_close'><font size='13' color='#FF5555'><b>X</b></font></a></p>",
+        playerName, 640, 34, 30, 24, 0, 0, 0, true
+    )
+
+    ui.addTextArea(uiHelpBody, body, playerName, 138, 44, 524, 280, 0, 0, 0, true)
+
+    local function tab(id, label)
+        if id == page then
+            return "<font color='#C4B5FD'><b>" .. label .. "</b></font>"
+        end
+        return "<a href='event:help_" .. id .. "'><font color='#64748B'>" .. label .. "</font></a>"
+    end
+
+    local tabs =
+        "<p align='center'>" ..
+        tab("news", "News") ..
+            " | " ..
+                tab("rules", "Rules") ..
+                    " | " ..
+                        tab("welcome", "Welcome") ..
+                            " | " ..
+                                tab("controls", "Controls") ..
+                                    " | " .. tab("rooms", "Rooms") .. " | " .. tab("support", "Support") .. "</p>"
+
+    ui.addTextArea(uiHelpTabs, tabs, playerName, 134, 330, 532, 26, 0, 0, 0, true)
+end
+
+function toggleHelp(playerName)
+    if helpOpen[playerName] then
+        hideHelp(playerName)
+    else
+        showHelp(playerName, helpPage[playerName] or "welcome")
+    end
+end
+
+function enterLobby()
+    if seriesRound > 0 then
+        recordSeriesActivity()
+
+        -- Expulsar a los jugadores que estuvieron AFK las 6 rondas completas de la serie
+        for name in pairs(tfm.get.room.playerList) do
+            if not admins[name] and seriesRoundsSeen[name] == maxSeriesRounds and (seriesRoundsMoved[name] or 0) == 0 then
+                tfm.exec.chatMessage("<R>[Asteroids]</R> You were removed from the room for being inactive during the entire series.", name)
+                tfm.exec.removePlayer(name)
+            end
+        end
+    end
+
+    eliminatedPlayers = {}
+    inLobby = true
+    lobbyTimer = 15
+    gameEnded = true
+    earthquakeActive = false
+    earthquakeTimer = 0
+    apocalypseActive = false
+    apocalypsePhase = 0
+    apocalypseTimer = 0
+    survivorsTimer = 0
+    tornadoActive = false
+    tornado2Active = false
+    tornadoTimer = 0
+    removeDisasterWarning()
+    disasterTimer = 0
+    pendingDisaster = nil
+    removeEclipseOverlay()
+    ui.removeTextArea(uiDoubleJumpHUD, nil)
+    ui.removeTextArea(uiSnowballHUD, nil)
+    ui.removeTextArea(uiHookHUD, nil)
+    ui.removeTextArea(uiBlockDropHUD, nil)
+    ui.removeTextArea(uiAliveHUD, nil)
+    aliveHUDCount = -1
+    lastAliveHUDText = nil
+    lastAliveHUDMenuState = {}
+    removeMVPCrown()
+    loading = false
+    removeMVPCrown()
+    eclipseCount = 0
+    gravityPlayers = {}
+    zoneActive = false
+    zoneMargin = 0
+    zoneWarningActive = false
+    ui.removeTextArea(uiZoneWarning, nil)
+    ui.removeTextArea(uiZoneLeft, nil)
+    ui.removeTextArea(uiZoneRight, nil)
+    ui.removeTextArea(uiZoneTop, nil)
+    ui.removeTextArea(uiZoneBottom, nil)
+    ui.removeTextArea(uiBanner, nil)
+
+      tfm.exec.newGame("@7984375")
+
+    showLobbyHUD()
+    setMapTitle("LOBBY | Waiting to start...")
+    updateMVPColor()
+end
+
+-- ========== IMPROVED DISASTER WARNINGS ==========
+function showDisasterWarning(disasterType)
+    local title = ""
+    local quote = ""
+    local titleColor = "#FFFFFF"
+    local borderColor = 0x00E5FF
+
+    if disasterType == "meteor" then
+        title = "METEOR SHOWER"
+        quote = "The heavens tremble with cosmic fire..."
+        titleColor = "#FF5533"
+        borderColor = 0xFF5533
+    elseif disasterType == "wind" then
+        title = "STRONG WIND"
+        quote = "A piercing gale howls from the horizon..."
+        titleColor = "#38BDF8"
+        borderColor = 0x38BDF8
+    elseif disasterType == "tornado" then
+        title = "TORNADO"
+        quote = "A violent vortex begins to spin around you..."
+        titleColor = "#00E5FF"
+        borderColor = 0x00E5FF
+    elseif disasterType == "earthquake" then
+        title = "EARTHQUAKE"
+        quote = "The ground shudders and cracks beneath your paws..."
+        titleColor = "#F59E0B"
+        borderColor = 0xD97706
+    elseif disasterType == "eclipse" then
+        title = "SOLAR ECLIPSE"
+        quote = "The air grows cold as shadows blot out the sun..."
+        titleColor = "#D8B4FE"
+        borderColor = 0x8B5CF6
+    elseif disasterType == "apocalypse" then
+        title = "THE END OF THE WORLD"
+        quote = "Darkness falls as reality shatters... SURVIVE!"
+        titleColor = "#FF1744"
+        borderColor = 0xFF1744
+    elseif disasterType == "survivors" then
+        title = "CONGRATULATIONS, SURVIVORS!"
+        quote = "Against all odds, you endured the apocalypse. Legends are forged in chaos."
+        titleColor = "#00FF88"
+        borderColor = 0x00FF88
+    end
+
+    local text =
+        "<p align='center'><font size='14' color='" ..
+        titleColor ..
+            "'><b>" .. title .. "</b></font><br><font size='9' color='#C8D8E8'><i>" .. quote .. "</i></font></p>"
+
+    ui.addTextArea(uiWarning, text, nil, 240, 326, 320, 44, 0x080C14, borderColor, 0.60, true)
+    warningActive = true
+end
+
+function removeDisasterWarning()
+    ui.removeTextArea(uiWarning, nil)
+    warningActive = false
+end
+
+function eclipseOverlay(alpha)
+    local a = alpha or 0.98
+    ui.addTextArea(uiEclipse, "\n", nil, -100, -100, 1000, 600, 0x010101, 0x010101, a, true)
+end
+
+function removeEclipseOverlay()
+    ui.removeTextArea(uiEclipse, nil)
+end
+
+function showWinnerBanner(winner, wins)
+    local text =
+        [[
+<p align='center'>
+<font size='22' face='Lucida Console' color='#FFD700'><b>WINNER</b></font>
+<br>
+<font size='11' color='#AAAAAA'>ROUND ]] ..
+        roundNumber ..
+            [[ COMPLETED</font>
+<hr>
+<font size='18' color='#FFFFFF'><b>]] ..
+                winner ..
+                    [[</b></font>
+<br><br>
+<font size='10' color='#BBBBBB'>Next round starting soon...</font>
+</p>
+]]
+    ui.addTextArea(uiBanner, text, nil, 200, 110, 400, 170, 0x1A1A1A, 0x555555, 0.95, true)
+end
+
+-- ========== EARTHQUAKE ==========
+function startEarthquake()
+    setMapTitle("EARTHQUAKE!")
+    earthquakeActive = true
+    earthquakeTimer = 0
+
+    for i = 1, 16 do
+        local rx = math.random(60, 740)
+        local ry = math.random(100, 360)
+        tfm.exec.displayParticle(3, rx, ry, 0, -1, 0, 0, nil)
+        tfm.exec.displayParticle(13, rx, ry, math.random(-1, 1), -0.5, 0, 0, nil)
+    end
+end
+
+-- ========== APOCALYPSE ==========
+function startApocalypse()
+    apocalypseActive = true
+    apocalypsePhase = 1
+    apocalypseTimer = 0
+    apocalypseSeriesCount = (apocalypseSeriesCount or 0) + 1
+
+    setMapTitle("THE END OF THE WORLD | SOLAR ECLIPSE!")
+    showDisasterWarning("apocalypse")
+
+    -- Eclipse negro profundo total de 2 segundos al inicio
+    eclipseOverlay(0.98)
+
+    -- Chispa 1: Primera descarga eléctrica rasgando la oscuridad
+    for i = 1, 24 do
+        local rx = math.random(40, 760)
+        local ry = math.random(20, 200)
+        tfm.exec.displayParticle(11, rx, ry, 0, 1.2, 0, 0, nil)
+        tfm.exec.displayParticle(13, rx, ry, math.random(-1, 1), 0.8, 0, 0, nil)
+        tfm.exec.displayParticle(21, rx, ry, 0, -0.5, 0, 0, nil)
+    end
+end
+
+function eventTextAreaCallback(id, playerName, callback)
+    if callback == "lb_close" then
+        hideLeaderboard(playerName)
+    elseif callback == "lb_sort_wins" then
+        leaderboardTab[playerName] = "wins"
+        leaderboardPage[playerName] = 1
+        showLeaderboard(playerName)
+    elseif callback == "lb_sort_survives" then
+        leaderboardTab[playerName] = "survives"
+        leaderboardPage[playerName] = 1
+        showLeaderboard(playerName)
+    elseif callback == "lb_sort_deaths" then
+        leaderboardTab[playerName] = "deaths"
+        leaderboardPage[playerName] = 1
+        showLeaderboard(playerName)
+    elseif callback == "lb_sort_rounds" then
+        leaderboardTab[playerName] = "rounds"
+        leaderboardPage[playerName] = 1
+        showLeaderboard(playerName)
+    elseif callback == "lb_sort_bonuses" then
+        leaderboardTab[playerName] = "bonuses"
+        leaderboardPage[playerName] = 1
+        showLeaderboard(playerName)
+    elseif callback == "lb_prev" then
+        leaderboardPage[playerName] = math.max(1, (leaderboardPage[playerName] or 1) - 1)
+        showLeaderboard(playerName)
+    elseif callback == "lb_next" then
+        leaderboardPage[playerName] = (leaderboardPage[playerName] or 1) + 1
+        showLeaderboard(playerName)
+    elseif string.sub(callback, 1, 8) == "lb_page_" then
+        local n = tonumber(string.sub(callback, 9))
+        if n then
+            leaderboardPage[playerName] = n
+            showLeaderboard(playerName)
+        end
+     elseif callback == "config_close" then
+        waitingKey[playerName] = nil
+        rebindKeys(playerName)       --  limpiar captura
+        hideConfig(playerName)
+    elseif callback == "config_cancel" then
+        waitingKey[playerName] = nil
+        rebindKeys(playerName)       --  limpiar captura
+        showConfig(playerName)
+      elseif string.sub(callback, 1, 11) == "config_set_" then
+        local actionId = string.sub(callback, 12)
+        waitingKey[playerName] = actionId
+        showConfig(playerName)
+    elseif callback == "skins_close" then
+        hideSkins(playerName)
+    elseif callback == "skins_prev" then
+        skinsFocusPrev(playerName)
+        showSkins(playerName)
+    elseif callback == "skins_next" then
+        skinsFocusNext(playerName)
+        showSkins(playerName)
+    elseif string.sub(callback, 1, 12) == "skins_focus_" then
+        local idx = tonumber(string.sub(callback, 13))
+        if idx then
+            skinsFocusIndex[playerName] = idx
+        end
+        showSkins(playerName)
+    elseif callback == "skins_equip_focused" then
+        local idx = skinsFocusIndex[playerName] or 0
+        if idx == 0 then
+            setAuraAuto(playerName)
+        else
+            local entry = rankAuraList[idx]
+            if entry then
+                setEquippedAura(playerName, entry.id)
+            end
+        end
+        showSkins(playerName)
+    elseif callback == "profile_close" then
+        hideProfile(playerName)
+    elseif callback == "help_close" then
+        hideHelp(playerName)
+    elseif callback == "help_welcome" then
+        showHelp(playerName, "welcome")
+    elseif callback == "help_rules" then
+        showHelp(playerName, "rules")
+    elseif callback == "help_controls" then
+        showHelp(playerName, "controls")
+    elseif callback == "help_news" then
+        showHelp(playerName, "news")
+    elseif callback == "help_rooms" then
+        showHelp(playerName, "rooms")
+    elseif callback == "help_support" then
+        showHelp(playerName, "support")
+    end
+end
+
+-- ===== SISTEMA DE AURAS (versión mejorada, corre dentro de eventLoop) =====
+-- IMPORTANTE: no usar system.newTimer para esto. Transformice limita cuántas
+-- veces por segundo se puede llamar a funciones como newTimer/chatMessage;
+-- reprogramar un timer varias veces por segundo dispara esa protección y
+-- rompe TODO el script (por eso el error de chatMessage y el aura en 0).
+-- En su lugar, actualizamos el aura en cada tick de eventLoop (cada 0.5s,
+-- que es 100% seguro) y le damos velocidad (vx, vy) a cada partícula para
+-- que seaa mueva sola entre tick y tick: eso es lo que da la sensación de
+-- fluidez sin necesitar más llamadas por segundo.
+
+function updateAuras()
+    if not aurasEnabled then
+        return
+    end
+
+    auraOrbitAngle = (auraOrbitAngle or 0) + 0.9
+
+    for name, particleId in pairs(playerAura) do
+        local p = tfm.get.room.playerList[name]
+        if p and not p.isDead and particleId then
+            local centerY = p.y - 2
+
+            -- 1. Anillo exterior: cada partícula sale con velocidad tangencial,
+            -- así "viaja" sola por su órbita durante el medio segundo hasta el
+            -- próximo tick, en vez de quedar quieta.
+            local outerCount = 8
+            local radiusX = 17
+            local radiusY = 11
+            local stepOuter = 6.283 / outerCount
+            for i = 1, outerCount do
+                local angle = auraOrbitAngle + (i * stepOuter)
+                local x = p.x + math.cos(angle) * radiusX
+                local y = centerY + math.sin(angle) * radiusY
+                -- Velocidad tangencial (perpendicular al radio) para simular giro
+                local vx = -math.sin(angle) * 1.1
+                local vy = math.cos(angle) * 0.7
+                tfm.exec.displayParticle(particleId, x, y, vx, vy, 0, 0, nil)
+            end
+
+            -- 2. Núcleo interior: gira al revés y más rápido -> sensación de profundidad
+            local innerCount = 4
+            local inRadiusX = 7
+            local inRadiusY = 5
+            local stepInner = 6.283 / innerCount
+            for i = 1, innerCount do
+                local angle = -auraOrbitAngle * 1.6 + (i * stepInner)
+                local x = p.x + math.cos(angle) * inRadiusX
+                local y = centerY + math.sin(angle) * inRadiusY
+                local vx = math.sin(angle) * 0.6
+                local vy = -math.cos(angle) * 0.4
+                tfm.exec.displayParticle(particleId, x, y, vx, vy, 0, 0, nil)
+            end
+
+            -- 3. Destello ocasional (posición aleatoria, se ve más "vivo")
+            if math.random(1, 5) == 1 then
+                local sparkAngle = math.random() * 6.283
+                local sparkDist = math.random(14, 30)
+                tfm.exec.displayParticle(
+                    particleId,
+                    p.x + math.cos(sparkAngle) * sparkDist,
+                    centerY + math.sin(sparkAngle) * sparkDist * 0.6,
+                    0,
+                    -0.4,
+                    0,
+                    0,
+                    nil
+                )
+            end
+
+            -- 4. Polos superior e inferior (le dan forma completa al aura)
+                      tfm.exec.displayParticle(particleId, p.x, centerY - 11, 0, -0.2, 0, 0, nil)
+            tfm.exec.displayParticle(particleId, p.x, centerY + 10, 0, 0.2, 0, 0, nil)
+        end
+    end
+end
+
+-- Launching the map generation.
+-- Destroying platforms.
+-- Distributing points.
+-- Checking victories.
+-- Displaying bonus.
+
+function eventLoopBody(c, r)
+    if spawnPlatformActive == true then
+        spawnPlatformTimer = spawnPlatformTimer + 0.5
+        if spawnPlatformTimer >= 5 then
+            tfm.exec.removePhysicObject(900)
+            tfm.exec.removePhysicObject(901)
+            tfm.exec.removePhysicObject(902)
+            spawnPlatformActive = false
+        end
+    end
+
+    if gameEnded == false and loading == true then
+        -- Flips once per tick; particle-only blocks below check this to
+        -- skip every other pass and cut displayParticle calls in half.
+        particleToggle = not particleToggle
+
+        -- ANTI-AFK
+        for playerName, player in pairs(tfm.get.room.playerList) do
+            if player.isDead == false then
+                if lastPlayerX[playerName] == nil then
+                    lastPlayerX[playerName] = player.x
+                    lastPlayerY[playerName] = player.y
+                    idleTimers[playerName] = 0
+                elseif
+                    math.abs(player.x - lastPlayerX[playerName]) < 1 and
+                        math.abs(player.y - lastPlayerY[playerName]) < 1
+                 then
+                    idleTimers[playerName] = idleTimers[playerName] + 0.5
+else
+    idleTimers[playerName] = 0
+    lastPlayerX[playerName] = player.x
+    lastPlayerY[playerName] = player.y
+    markPlayerMoved(playerName)
+end
+                if idleTimers[playerName] >= 8 then
+                    deathReason[playerName] = "AFK"
+                    tfm.exec.killPlayer(playerName)
+                    idleTimers[playerName] = 0
+                end
+            end
+        end
+
+        local aliveCount = 0
+        local lastAlivePlayer = nil
+        for playerName, player in pairs(tfm.get.room.playerList) do
+            if player.isDead == false then
+                aliveCount = aliveCount + 1
+                lastAlivePlayer = playerName
+            end
+        end
+
+        updateAliveHUD()
+
+        if aliveCount ~= lastAliveCount then
+            lastAliveCount = aliveCount
+            if aliveCount <= 5 and aliveCount >= 3 then
+                setMapTitle(aliveCount .. " MICE REMAINING!")
+            end
+        end
+
+        -- Kill Feed timer
+        if killFeedTimer > 0 then
+            killFeedTimer = killFeedTimer - 0.5
+            if killFeedTimer <= 0 then
+                ui.removeTextArea(uiKillFeed, nil)
+            end
+        end
+
+        -- BLOQUES TOCADOS (optimizado con grilla)
+        buildBlockGrid()
+
+        for playerName, player in pairs(tfm.get.room.playerList) do
+            if player.isDead == false then
+                local cx = math.floor(player.x / 40)
+                local cy = math.floor(player.y / 40)
+
+                for gx = cx - 1, cx + 1 do
+                    for gy = cy - 1, cy + 1 do
+                        local cell = blockGrid[gx * 32 + gy]
+                        if cell then
+                            for i = 1, #cell do
+                                local block = cell[i]
+                                if block.dynamic == false and
+                                   math.abs(player.x - block.x) < 20 and
+                                   math.abs(player.y - block.y) < 20 then
+                                    tfm.exec.addPhysicObject(
+                                        block.id,
+                                        block.x,
+                                        block.y,
+                                        {
+                                            type = block.type,
+                                            height = block.height,
+                                            width = block.width,
+                                            angle = block.angle,
+                                            friction = block.friction,
+                                            restitution = block.restitution,
+                                            dynamic = true
+                                        }
+                                    )
+                                    block.dynamic = true
+                                    tfm.exec.displayParticle(3, block.x, block.y, 0, -0.8, 0, 0, nil)
+                                    tfm.exec.displayParticle(9, block.x, block.y, 0, -0.5, 0, 0, nil)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        -- BLOQUES ALEATORIOS (fijo en todas las rondas)
+        local blocksToDrop = 5
+
+        if finalDuel == true then
+            blocksToDrop = 10
+        end
+
+        local totalBlocks = #blockList
+        if totalBlocks > 0 then
+            for i = 1, blocksToDrop do
+                local block = blockList[math.random(1, totalBlocks)]
+                if block and block.dynamic == false then
+                    tfm.exec.addPhysicObject(
+                        block.id,
+                        block.x,
+                        block.y,
+                        {
+                            type = block.type,
+                            height = block.height,
+                            width = block.width,
+                            angle = block.angle,
+                            friction = block.friction,
+                            restitution = block.restitution,
+                            dynamic = true
+                        }
+                    )
+                    block.dynamic = true
+                end
+            end
+        end
+
+        -- Jugadores eliminados
+        for playerName, player in pairs(tfm.get.room.playerList) do
+            if player.isDead == true and eliminatedPlayers[playerName] ~= true then
+                eliminatedPlayers[playerName] = true
+                local deadPlayer = tfm.get.room.playerList[playerName]
+                if deadPlayer ~= nil then
+                    tfm.exec.displayParticle(3, deadPlayer.x, deadPlayer.y, 0, -1, 0, 0, nil)
+                    tfm.exec.displayParticle(13, deadPlayer.x, deadPlayer.y, 0, -0.8, 0, 0, nil)
+                end
+                setMapTitle(playerName .. " DIED!")
+            end
+        end
+
+        -- Puntos
+        for playerName in pairs(tfm.get.room.playerList) do
+            if tfm.get.room.playerList[playerName].isDead == false then
+                tfm.exec.setPlayerScore(playerName, 1, true)
+            end
+        end
+        -- Partículas de los 2 bonuses (solo la mitad de los ticks)
+        if particleToggle then
+            for _, b in ipairs(bonusList) do
+                local data = bonus[b.index]
+                local s = data.speed
+                if s == true then
+                    for k = 0, data.particles do
+                        tfm.exec.displayParticle(
+                            data.id,
+                            b.x,
+                            b.y,
+                            math.random(-1, 1) * math.random(),
+                            -math.random(),
+                            0,
+                            0,
+                            nil
+                        )
+                    end
+                else
+                    for k = 0, data.particles do
+                        tfm.exec.displayParticle(data.id, b.x, b.y, 0, 0, 0, 0, nil)
+                    end
+                end
+            end
+        end
+
+        -- Timer de bonus
+        if tBonus >= 20 then
+            newBonus()
+        else
+            tBonus = tBonus + 0.5
+        end
+
+        -- Double Jump timers + HUD
+        for name, player in pairs(tfm.get.room.playerList) do
+            if not player.isDead then
+                if jumpState[name] == 1 then
+                    jumpTimer[name] = (jumpTimer[name] or 0) + 0.5
+                    if jumpTimer[name] >= 1 then
+                        jumpState[name] = 0
+                        jumpTimer[name] = 0
+                    end
+                end
+                if doubleJumpCooldown[name] and doubleJumpCooldown[name] > 0 then
+                    doubleJumpCooldown[name] = doubleJumpCooldown[name] - 0.5
+                    if doubleJumpCooldown[name] < 0 then
+                        doubleJumpCooldown[name] = 0
+                    end
+                end
+                updateDoubleJumpHUD(name)
+            end
+        end
+
+               -- Snowball cooldown + HUD
+        for name, player in pairs(tfm.get.room.playerList) do
+            if not player.isDead then
+                if snowballCooldown[name] and snowballCooldown[name] > 0 then
+                    snowballCooldown[name] = snowballCooldown[name] - 0.5
+                    if snowballCooldown[name] < 0 then
+                        snowballCooldown[name] = 0
+                    end
+                end
+                updateSnowballHUD(name)
+            end
+        end
+
+        -- Hook cooldown + HUD
+        for name, player in pairs(tfm.get.room.playerList) do
+            if not player.isDead then
+                if hookCooldown[name] and hookCooldown[name] > 0 then
+                    hookCooldown[name] = hookCooldown[name] - 0.5
+                    if hookCooldown[name] < 0 then
+                        hookCooldown[name] = 0
+                    end
+                end
+                updateHookHUD(name)
+            end
+        end
+
+        -- Emergency Block cooldown + HUD
+        for name, player in pairs(tfm.get.room.playerList) do
+            if not player.isDead then
+                if blockDropCooldown[name] and blockDropCooldown[name] > 0 then
+                    blockDropCooldown[name] = blockDropCooldown[name] - 0.5
+                    if blockDropCooldown[name] < 0 then
+                        blockDropCooldown[name] = 0
+                    end
+                end
+                updateBlockDropHUD(name)
+            end
+        end
+
+        -- Continuous Tornado 1
+        if tornadoActive then
+            tornadoTimer = tornadoTimer + 0.5
+            tornadoTick = (tornadoTick or 0) + 1
+
+            local angle = tornadoTick * 0.4
+            if particleToggle then
+                for i = 1, 10 do
+                    local a = angle + (i * 0.628)
+                    local dist = 18 + (i % 3) * 14
+                    tfm.exec.displayParticle(
+                        17,
+                        tornadoX + math.cos(a) * dist,
+                        tornadoY + math.sin(a) * dist,
+                        math.cos(a),
+                        math.sin(a),
+                        0,
+                        0,
+                        nil
+                    )
+                    tfm.exec.displayParticle(
+                        10,
+                        tornadoX + math.cos(a) * (dist * 0.6),
+                        tornadoY + math.sin(a) * (dist * 0.6),
+                        0,
+                        -1,
+                        0,
+                        0,
+                        nil
+                    )
+                end
+            end
+
+            for name, player in pairs(tfm.get.room.playerList) do
+                if not player.isDead and not shieldPlayers[name] then
+                    local dx = tornadoX - player.x
+                    local dy = tornadoY - player.y
+                    local dist = math.sqrt(dx * dx + dy * dy)
+                    if dist < 260 and dist > 5 then
+                        local forceMult = apocalypseActive and 38 or 30
+                        tfm.exec.movePlayer(name, 0, 0, true, (dx / dist) * forceMult, (dy / dist) * 28 - 6, false)
+                    end
+                end
+            end
+
+            if tornadoTimer >= 3 and not apocalypseActive then
+                tornadoActive = false
+                tornadoTimer = 0
+                removeDisasterWarning()
+            end
+        end
+
+        -- Continuous Tornado 2 (used during Twin Tornadoes in Apocalypse)
+        if tornado2Active then
+            tornado2Tick = (tornado2Tick or 0) + 1
+
+                       local angle = tornado2Tick * -0.4
+            if particleToggle then
+                for i = 1, 10 do
+                    local a = angle + (i * 0.628)
+                    local dist = 18 + (i % 3) * 14
+                    tfm.exec.displayParticle(
+                        17,
+                        tornado2X + math.cos(a) * dist,
+                        tornado2Y + math.sin(a) * dist,
+                        -math.cos(a),
+                        -math.sin(a),
+                        0,
+                        0,
+                        nil
+                    )
+                    tfm.exec.displayParticle(
+                        10,
+                        tornado2X + math.cos(a) * (dist * 0.6),
+                        tornado2Y + math.sin(a) * (dist * 0.6),
+                        0,
+                        -1,
+                        0,
+                        0,
+                        nil
+                    )
+                end
+            end
+
+            for name, player in pairs(tfm.get.room.playerList) do
+                if not player.isDead and not shieldPlayers[name] then
+                    local dx = tornado2X - player.x
+                    local dy = tornado2Y - player.y
+                    local dist = math.sqrt(dx * dx + dy * dy)
+                    if dist < 260 and dist > 5 then
+                        tfm.exec.movePlayer(name, 0, 0, true, (dx / dist) * 38, (dy / dist) * 28 - 6, false)
+                    end
+                end
+            end
+        end
+
+        -- Earthquake
+        if earthquakeActive then
+            earthquakeTimer = earthquakeTimer + 0.5
+
+            if particleToggle then
+                for i = 1, 8 do
+                    local rx = math.random(40, 760)
+                    local ry = math.random(80, 380)
+                    tfm.exec.displayParticle(3, rx, ry, math.random(-3, 3), -1.5, 0, 0, nil)
+                    tfm.exec.displayParticle(13, rx, ry, math.random(-2, 2), -0.8, 0, 0, nil)
+                end
+            end
+
+            for name, player in pairs(tfm.get.room.playerList) do
+                if not player.isDead and not shieldPlayers[name] then
+                    local eqForceX = apocalypseActive and 38 or 25
+                    local eqForceY = apocalypseActive and 18 or 15
+                    tfm.exec.movePlayer(
+                        name,
+                        0,
+                        0,
+                        true,
+                        math.random(-eqForceX, eqForceX),
+                        math.random(-eqForceY, 8),
+                        false
+                    )
+                end
+            end
+
+            if earthquakeTimer >= earthquakeDuration and not apocalypseActive then
+                earthquakeActive = false
+                earthquakeTimer = 0
+                removeDisasterWarning()
+            end
+        end
+         -- Apocalypse phases
+        -- Phase 1 (0.0s - 2.0s): Pure Black Eclipse (2s) + Warning Banner + 2 Lightning Sparks
+        -- Phase 2 (2.0s - 4.5s): 2 Powerful Twin Tornadoes (Eclipse & banner removed)
+        -- Phase 3 (4.5s - 6.5s): Earthquake 1
+        -- Phase 4 (6.5s - 8.5s): Earthquake 2 (Segunda sacudida)
+        -- Phase 5 (8.5s+): End Apocalypse, Congratulations Banner (5s)
+        if apocalypseActive then
+            apocalypseTimer = apocalypseTimer + 0.5
+
+            -- Mantener el eclipse activo durante toda la Fase 1
+            if apocalypsePhase == 1 then
+                eclipseOverlay(0.98)
+            end
+
+            -- Chispa 2: Segunda ráfaga de relámpagos a mitad del eclipse
+            if apocalypsePhase == 1 and apocalypseTimer == 1.0 then
+                for i = 1, 24 do
+                    local rx = math.random(40, 760)
+                    local ry = math.random(20, 200)
+                    tfm.exec.displayParticle(11, rx, ry, 0, 1.2, 0, 0, nil)
+                    tfm.exec.displayParticle(13, rx, ry, math.random(-1, 1), 0.8, 0, 0, nil)
+                    tfm.exec.displayParticle(21, rx, ry, 0, -0.5, 0, 0, nil)
+                end
+            end
+
+            -- Al cumplirse 2s de eclipse -> Termina eclipse y cartel, entran 2 Tornados
+            if apocalypsePhase == 1 and apocalypseTimer >= 2.0 then
+                -- A los 4.5s -> Terminan los 2 tornados, entra Terremoto 1
+                apocalypsePhase = 2
+                removeEclipseOverlay()
+                removeDisasterWarning()
+                setMapTitle("THE END OF THE WORLD | TWIN TORNADOES!")
+
+                -- Tornado 1 (lado izquierdo)
+                tornadoActive = true
+                tornadoTimer = 0
+                tornadoX = math.random(120, 340)
+                tornadoY = math.random(140, 260)
+
+                -- Tornado 2 (lado derecho)
+                tornado2Active = true
+                tornado2X = math.random(460, 680)
+                tornado2Y = math.random(140, 260)
+                tornado2Tick = 0
+            elseif apocalypsePhase == 2 and apocalypseTimer >= 4.5 then
+                -- A los 6.5s -> Entra Terremoto 2 (segunda sacudida)
+                apocalypsePhase = 3
+                setMapTitle("THE END OF THE WORLD | EARTHQUAKE I!")
+                tornadoActive = false
+                tornado2Active = false
+                startEarthquake()
+            elseif apocalypsePhase == 3 and apocalypseTimer >= 6.5 then
+                -- A los 8.5s -> Termina el Apocalipsis, Cartel de Supervivientes
+                apocalypsePhase = 4
+                setMapTitle("THE END OF THE WORLD | MEGA EARTHQUAKE II!")
+                startEarthquake()
+            elseif apocalypsePhase == 4 and apocalypseTimer >= apocalypseDuration then
+                apocalypseActive = false
+                apocalypsePhase = 0
+                apocalypseTimer = 0
+                tornadoActive = false
+                tornado2Active = false
+                earthquakeActive = false
+                removeEclipseOverlay()
+                showDisasterWarning("survivors")
+                survivorsTimer = 5.0
+                setMapTitle("CONGRATULATIONS, SURVIVORS!")
+tfm.exec.chatMessage("<VP>[Asteroids]</VP> <J>Congratulations, survivors!</J> You endured the end of the world.")
+            end
+        end
+
+        -- Hide survivors message after a few seconds
+        if survivorsTimer and survivorsTimer > 0 then
+            survivorsTimer = survivorsTimer - 0.5
+            if survivorsTimer <= 0 then
+                survivorsTimer = 0
+                removeDisasterWarning()
+            end
+        end
+
+        -- ========== REGENERACIÓN DE BLOQUES (adaptativa) ==========
+        regenTimer = regenTimer + 0.5
+
+        -- Medimos cuántos bloques quedan parados vs caídos, para ajustar
+        -- la velocidad de regeneración según qué tan "pelada" está la ronda.
+        local standingBlocks = 0
+        local fallenCount = 0
+        local totalBlocks = 0
+        for id, block in pairs(blockList) do
+            totalBlocks = totalBlocks + 1
+            if block.dynamic == true then
+                fallenCount = fallenCount + 1
+            else
+                standingBlocks = standingBlocks + 1
+            end
+        end
+
+        local standingRatio = (totalBlocks > 0) and (standingBlocks / totalBlocks) or 1
+
+        -- Cuanto menos plataforma queda parada, más rápido y en mayor
+        -- cantidad regeneramos, para que la ronda nunca se trabe.
+        local regenInterval, regenAmount
+        if standingRatio < 0.15 then
+            regenInterval = 2.5
+            regenAmount = 25
+        elseif standingRatio < 0.30 then
+            regenInterval = 4
+            regenAmount = 18
+        elseif standingRatio < 0.50 then
+            regenInterval = 6
+            regenAmount = 14
+        else
+            regenInterval = 9
+            regenAmount = 10
+        end
+
+        if regenTimer >= regenInterval then
+            regenTimer = 0
+
+            local fallenBlocks = {}
+            for id, block in pairs(blockList) do
+                if block.dynamic == true then
+                    table.insert(fallenBlocks, block)
+                end
+            end
+
+            for i = #fallenBlocks, 2, -1 do
+                local j = math.random(1, i)
+                fallenBlocks[i], fallenBlocks[j] = fallenBlocks[j], fallenBlocks[i]
+            end
+
+                           local currentType = currentBlockType or 6
+            local regenerated = 0
+
+            -- Lista de posiciones ocupadas (bloques parados), armada una sola vez
+            local positions = {}
+            for id, b in pairs(blockList) do
+                if b.dynamic == false then
+                    positions[#positions + 1] = {x = b.x, y = b.y}
+                end
+            end
+
+            for _, block in ipairs(fallenBlocks) do
+                if regenerated >= regenAmount then
+                    break
+                end
+
+                local newX, newY = findDispersedPosition(positions, 60, 8)
+
+                tfm.exec.addPhysicObject(
+                    block.id,
+                    newX,
+                    newY,
+                    {
+                        type = currentType,
+                        height = 15,
+                        width = 15,
+                        angle = 0,
+                        friction = 0.3,
+                        restitution = 0.2,
+                        dynamic = false
+                    }
+                )
+
+                positions[#positions + 1] = {x = newX, y = newY}
+
+                block.x = newX
+                block.y = newY
+                block.dynamic = false
+                block.type = currentType
+                block.height = 15
+                block.width = 15
+                block.angle = 0
+                block.friction = 0.3
+                block.restitution = 0.2
+
+                tfm.exec.displayParticle(9, newX, newY, 0, -0.8, 0, 0, nil)
+
+                regenerated = regenerated + 1
+            end
+        end
+
+        -- ========== SISTEMA DE ZONA ==========
+        roundTime = roundTime + 0.5
+
+        -- Activar advertencia de zona a los 75 segundos
+        if not zoneActive and not zoneWarningActive and roundTime >= 70 then
+            zoneWarningActive = true
+            zoneWarningTimer = 0
+            drawZoneWarning(3)
+        end
+
+        -- Cuenta regresiva de la advertencia de zona
+        if zoneWarningActive then
+            zoneWarningTimer = zoneWarningTimer + 0.5
+            local secondsLeft = math.ceil(3 - zoneWarningTimer)
+            if secondsLeft < 0 then
+                secondsLeft = 0
+            end
+
+            if zoneWarningTimer >= 3 then
+                ui.removeTextArea(uiZoneWarning, nil)
+                zoneWarningActive = false
+                zoneActive = true
+                zoneMargin = 0
+                zoneShrinkTimer = 0
+                setMapTitle("ZONE ACTIVATED!")
+tfm.exec.chatMessage("<R>[Asteroids]</R> <ROSE>The zone is closing!</ROSE> Stay inside the safe area.")
+            else
+                drawZoneWarning(secondsLeft)
+            end
+        end
+
+        -- Zona activa: achicar y matar
+        if zoneActive then
+            zoneShrinkTimer = zoneShrinkTimer + 0.5
+
+            -- Achicar cada 15 segundos
+            if zoneShrinkTimer >= 15 then
+                zoneShrinkTimer = 0
+                zoneMargin = zoneMargin + 25
+
+                if zoneMargin > 280 then
+                    zoneMargin = 280
+                end
+
+                setMapTitle("ZONE SHRINKING! (" .. zoneMargin .. "px)")
+            end
+
+            -- Matar jugadores fuera de la zona
+            for name, player in pairs(tfm.get.room.playerList) do
+                if player.isDead == false then
+                    if
+                        player.x < zoneMargin or player.x > 800 - zoneMargin or player.y < zoneMargin or
+                            player.y > 400 - zoneMargin
+                     then
+                        deathReason[name] = "the zone"
+                        tfm.exec.killPlayer(name)
+                    end
+                end
+            end
+
+            -- Bordes visuales de la zona (barras rojas)
+            local m = zoneMargin
+            if m < 2 then
+                m = 2
+            end
+
+            -- Izquierda
+            ui.addTextArea(uiZoneLeft, "", nil, 0, 0, m, 400, 0xFF1744, 0xFF1744, 0.35, false)
+            -- Derecha
+            ui.addTextArea(uiZoneRight, "", nil, 800 - m, 0, m, 400, 0xFF1744, 0xFF1744, 0.35, false)
+            -- Arriba
+            ui.addTextArea(uiZoneTop, "", nil, m, 0, 800 - m * 2, m, 0xFF1744, 0xFF1744, 0.35, false)
+            -- Abajo
+            ui.addTextArea(uiZoneBottom, "", nil, m, 400 - m, 800 - m * 2, m, 0xFF1744, 0xFF1744, 0.35, false)
+        end
+
+        -- Timer de desastre y advertencia previa (3 segundos antes)
+        disasterTimer = disasterTimer + 0.5
+
+        if disasterTimer >= 16.0 and not warningActive then
+            -- Mega Evento: EL FIN DEL MUNDO (2.5% de probabilidad por ronda, máx 1 vez por serie de 6 rondas)
+            local apocRoll = math.random(1, 1000)
+            if (apocalypseSeriesCount or 0) == 0 and apocRoll <= 25 then
+                pendingDisaster = "apocalypse"
+            else
+                local roll = math.random(1, 100)
+                local eqChance = 3 + roundNumber -- Terremoto: ~4% a 9%
+                local eclipseChance = 9 -- Eclipse: ~9%
+
+                if roll <= eqChance and lastDisaster ~= "earthquake" then
+                    pendingDisaster = "earthquake"
+                elseif roll <= (eqChance + eclipseChance) and lastDisaster ~= "eclipse" and eclipseCount < 2 then
+                    pendingDisaster = "eclipse"
+                else
+                    local pool = {"meteor", "wind", "tornado"}
+                    if lastDisaster ~= nil then
+                        for i = #pool, 1, -1 do
+                            if pool[i] == lastDisaster then
+                                table.remove(pool, i)
+                                break
+                            end
+                        end
+                    end
+                    pendingDisaster = pool[math.random(1, #pool)]
+                end
+            end
+
+            lastDisaster = pendingDisaster
+            showDisasterWarning(pendingDisaster)
+        end
+
+        if disasterTimer >= 19.0 then
+            local toFire = pendingDisaster
+            disasterTimer = 0
+            pendingDisaster = nil
+            removeDisasterWarning()
+
+            if toFire == "meteor" then
+                startMeteorShower()
+            elseif toFire == "wind" then
+                startWind()
+            elseif toFire == "tornado" then
+                startTornado()
+            elseif toFire == "earthquake" then
+                startEarthquake()
+            elseif toFire == "eclipse" then
+                startEclipse()
+            elseif toFire == "apocalypse" then
+                startApocalypse()
+            end
+        end
+    end -- cierra el if gameEnded == false and loading == true
+
+    -- =====================
+    -- SISTEMA DE LOBBY + SERIE (debe estar aquí afuera)
+    -- =====================
+
+    if inLobby then
+        if not lobbyPaused then
+            lobbyTimer = lobbyTimer - 0.5
+        end
+
+                if lobbyTimer <= 0 then
+            inLobby = false
+            lobbyPaused = false
+            seriesRound = 0
+            seriesWins = {}
+            seriesRoundsSeen = {}
+            seriesRoundsMoved = {}
+            seriesHadValidRound = false
+            ui.removeTextArea(uiLobby, nil)
+
+local playersInRoom = 0
+for _ in pairs(tfm.get.room.playerList) do
+    playersInRoom = playersInRoom + 1
+end
+
+if playersInRoom >= minActiveForStats then
+    for name in pairs(tfm.get.room.playerList) do
+        addStat(name, "seriesPlayed", 1)
+    end
+end
+
+            start()
+        else
+            showLobbyHUD()
+            if lobbyPaused then
+                setMapTitle("LOBBY | PAUSED")
+            else
+                setMapTitle("LOBBY | Starting in " .. math.ceil(lobbyTimer) .. "s")
+            end
+        end
+    elseif gameEnded == true then
+        if timer <= 0 then
+                     if seriesRound >= maxSeriesRounds then
+                -- Terminar serie y elegir MVP
+                local bestPlayer = nil
+                local bestWins = -1
+                if seriesHadValidRound then
+                    for name, wins in pairs(seriesWins) do
+                        if wins > bestWins then
+                            bestWins = wins
+                            bestPlayer = name
+                        end
+                    end
+                end
+                if bestPlayer then
+                    setMVP(bestPlayer)
+                else
+                    setMVP(nil)
+                end
+                enterLobby()
+            else
+                timer = 9
+                start()
+            end
+        else
+            if timer < 5 then
+                if seriesRound >= maxSeriesRounds then
+                    setMapTitle("Series ending... returning to lobby in " .. math.ceil(timer) .. "...")
+                else
+                    setMapTitle(
+                        "ROUND " ..
+                            (seriesRound + 1) .. "/" .. maxSeriesRounds .. " starting in " .. math.ceil(timer) .. "..."
+                    )
+                end
+            end
+            timer = timer - 0.5
+        end
+    end
+
+    -- Sistema de Eclipse
+    if eclipseActive then
+        eclipseTimer = eclipseTimer + 0.5
+
+        if eclipseTimer == 0.5 then
+            ui.addTextArea(uiEclipse, " ", nil, -100, -100, 1000, 600, 1, 1, 0.70, true)
+        elseif eclipseTimer == 1.0 then
+            ui.addTextArea(uiEclipse, " ", nil, -100, -100, 1000, 600, 1, 1, 0.82, true)
+        elseif eclipseTimer == 1.5 then
+            ui.addTextArea(uiEclipse, " ", nil, -100, -100, 1000, 600, 1, 1, 0.90, true)
+        elseif eclipseTimer == 2.0 then
+            ui.addTextArea(uiEclipse, " ", nil, -100, -100, 1000, 600, 1, 1, 0.95, true)
+        elseif eclipseTimer >= 2.5 then
+            ui.removeTextArea(uiEclipse, nil)
+            eclipseActive = false
+            eclipseTimer = 0
+        end
+    end
+
+    -- Limpieza de objetos temporales (meteoros, etc.)
+    for i = #tempObjects, 1, -1 do
+        local obj = tempObjects[i]
+        obj.timer = obj.timer - 0.5
+
+        if obj.timer <= 0 then
+            tfm.exec.removePhysicObject(obj.id)
+            table.remove(tempObjects, i)
+        end
+    end
+
+        -- Sistema de Gravity
+    local toRemove = {}
+
+    for name, timeLeft in pairs(gravityPlayers) do
+        gravityPlayers[name] = timeLeft - 0.5
+
+        if gravityPlayers[name] <= 0 then
+            if tfm.get.room.playerList[name] then
+                tfm.exec.setPlayerGravityScale(name, 1)
+            end
+            table.insert(toRemove, name)
+        end
+    end
+    for _, name in ipairs(toRemove) do
+        gravityPlayers[name] = nil
+    end
+
+    -- Garantizar corona de MVP activa si el jugador está vivo
+    if mvpPlayer and not inLobby and not gameEnded then
+        local mvpMouse = tfm.get.room.playerList[mvpPlayer]
+        if mvpMouse and not mvpMouse.isDead and not mvpCrownImageId then
+            showMVPCrown(mvpPlayer)
+        end
+    end
+
+    for playerName in pairs(tfm.get.room.playerList) do
+        updateSkinsPreview(playerName)
+    end
+
+    -- Auras (se actualiza cada tick de eventLoop, ver función updateAuras)
+    updateAuras()
+end -- este end cierra eventLoopBody
+
+-- Envoltorio de seguridad: si algo dentro de eventLoopBody explota en un
+-- tick puntual, lo atrapamos acá para que no se rompa todo el módulo.
+function eventLoop(c, r)
+    local ok, err = pcall(eventLoopBody, c, r)
+    if not ok then
+        for adminName in pairs(admins) do
+            if tfm.get.room.playerList[adminName] then
+                tfm.exec.chatMessage("<R>[DEBUG eventLoop]</R> " .. tostring(err), adminName)
+            end
+        end
+    end
+end
+
+function eventNewGame()
+    mvpCrownImageId = nil
+    updateMVPColor()
+end
+
+-- Listening for eventPlayerWon.
+function eventPlayerWon(playerName, timeElapsed, timeElapsedSinceRespawn)
+    -- No usamos eventPlayerWon para terminar la ronda.
+    -- La victoria se controla en eventPlayerDied cuando queda 1 jugador.
+end
+
+function eventPlayerRespawn(playerName)
+    if playerName == mvpPlayer then
+        showMVPCrown(playerName)
+    end
+end
+
+-- Listening for eventPlayerDied
+function eventPlayerDied(playerName)
+    eliminatedPlayers[playerName] = true
+
+if roundStatsEnabled then
+    addStat(playerName, "deaths", 1)
+end
+
+    ui.removeTextArea(uiDoubleJumpHUD, playerName)
+
+    ui.removeTextArea(uiSnowballHUD, playerName)
+
+    ui.removeTextArea(uiHookHUD, playerName)
+
+    ui.removeTextArea(uiBlockDropHUD, playerName)
+
+    if playerName == mvpPlayer then
+        removeMVPCrown()
+    end
+
+    -- Kill Feed
+    local reason = deathReason[playerName] or "the void"
+    deathReason[playerName] = nil
+
+
+    local text =
+        [[
+<p align='center'><font size='11' color='#FFFFFF'>]] ..
+        playerName ..
+            [[ <font color='#AAAAAA'>was eliminated by</font> <font color='#FF5555'>]] ..
+                reason .. [[</font></font></p>
+]]
+
+    ui.addTextArea(uiKillFeed, text, nil, 246, 25, 307, 18, 0x111111, 0x333333, 0.75, true)
+    killFeedTimer = 3.5
+
+    local alive = 0
+    local winner = nil
+
+    -- Contar jugadores vivos
+    for name, player in pairs(tfm.get.room.playerList) do
+        if player.isDead == false then
+            alive = alive + 1
+            winner = name
+        end
+    end
+
+    -- Mostrar jugadores restantes
+    if alive <= 5 and alive >= 3 and alive ~= lastAliveCount then
+        setMapTitle(alive .. " MICE REMAINING!")
+
+        lastAliveCount = alive
+    end
+
+    -- FINAL DUEL
+   if alive == 2 and finalDuel == false then
+    finalDuel = true
+
+    setMapTitle("FINAL DUEL!")
+    tfm.exec.chatMessage("<R>[Asteroids]</R> <ROSE>Final Duel!</ROSE> Only 2 mice remaining.")
+
+    for i = 1, 12 do
+            local x = math.random(100, 700)
+            local y = math.random(80, 350)
+
+            tfm.exec.displayParticle(29, x, y, 0, -0.5, 0, 0, nil)
+
+            tfm.exec.displayParticle(13, x, y, 0, -0.3, 0, 0, nil)
+        end
+    end
+
+-- WINNER
+if alive == 1 and winner ~= nil and gameEnded == false then
+    -- Solo contamos la win si la ronda es válida (≥ 6 ratas que se movieron)
+    if roundStatsEnabled then
+        addStat(winner, "roundWins", 1)
+
+        if roundWins[winner] == nil then
+            roundWins[winner] = 0
+        end
+        roundWins[winner] = roundWins[winner] + 1
+
+        if seriesWins[winner] == nil then
+            seriesWins[winner] = 0
+        end
+        seriesWins[winner] = seriesWins[winner] + 1
+    end
+
+    -- El cartel siempre muestra las wins del perfil (sincronizado)
+    initStats(winner)
+    local displayWins = playerStats[winner].roundWins or 0
+
+       setMapTitle(winner .. " WON ROUND " .. roundNumber)
+    showWinnerBanner(winner, displayWins)
+
+        -- Recompensa
+        tfm.exec.giveCheese(winner)
+        tfm.exec.playerVictory(winner)
+
+        -- Efecto alrededor del ganador
+        local winnerPlayer = tfm.get.room.playerList[winner]
+
+        if winnerPlayer ~= nil then
+            for i = 1, 8 do
+                local angle = math.random() * 6.28
+                local distance = math.random(20, 45)
+
+                local x = winnerPlayer.x + math.cos(angle) * distance
+
+                local y = winnerPlayer.y + math.sin(angle) * distance
+
+                tfm.exec.displayParticle(13, x, y, 0, -0.5, 0, 0, nil)
+            end
+
+            -- Explosión de victoria
+            for i = 1, 16 do
+                local angle = math.random() * 6.28
+                local speed = math.random(1, 3)
+
+                tfm.exec.displayParticle(
+                    3,
+                    winnerPlayer.x,
+                    winnerPlayer.y,
+                    math.cos(angle) * speed,
+                    math.sin(angle) * speed,
+                    0,
+                    0,
+                    nil
+                )
+            end
+        end
+
+        gameEnded = true
+        timer = 8
+    elseif alive == 0 and gameEnded == false then
+        -- No hay supervivientes (todos eliminados o jugando en solitario)
+        gameEnded = true
+        timer = 6
+
+        setMapTitle("ROUND " .. roundNumber .. " ENDED | NO SURVIVORS")
+
+        local text =
+            [[
+<p align='center'>
+<font size='20' face='Lucida Console' color='#FF5555'><b>ROUND ENDED</b></font>
+<br>
+<font size='11' color='#AAAAAA'>ROUND ]] ..
+            roundNumber ..
+                [[ COMPLETED</font>
+<hr>
+<font size='15' color='#FFAAAA'><b>No survivors this round!</b></font>
+<br><br>
+<font size='10' color='#BBBBBB'>Next round starting soon...</font>
+</p>
+]]
+        ui.addTextArea(uiBanner, text, nil, 200, 110, 400, 170, 0x1A1A1A, 0x555555, 0.95, true)
+    end
+end
+-- Respawn
+function respawn(playerName)
+    if tfm.get.room.playerList[playerName].score >= 30 then
+        tfm.exec.setPlayerScore(playerName, -30, true)
+    else
+        tfm.exec.setPlayerScore(playerName, 0, false)
+    end
+
+    if #blockList < 1 then
+        return
+    end
+    block = blockList[math.random(1, #blockList)]
+    if not block then
+        return
+    end
+
+    tfm.exec.addPhysicObject(
+        block.id,
+        block.x,
+        block.y,
+        {type = 4, height = 20, width = 20, angle = 0, friction = 20, restitution = 0.2, dynamic = false}
+    )
+
+    block.type = 4
+    block.height = 15
+    block.width = 15
+    block.angle = 0
+    block.friction = 20
+    block.restitution = 0.2
+    block.dynamic = false
+
+    tfm.exec.respawnPlayer(playerName)
+    tfm.exec.movePlayer(playerName, block.x, block.y - 10, false, 0, 0, false)
+end
+
+-- Listening for eventKeyboard
+
+function eventKeyboard(playerName, keyCode, down, xPlayerPosition, yPlayerPosition)
+
+    -- Registrar el estado de la tecla (para saber si sigue apretada,
+    -- lo necesitamos para el modo "agachado" del gancho).
+    if not keyIsDown[playerName] then
+        keyIsDown[playerName] = {}
+    end
+    keyIsDown[playerName][keyCode] = down
+
+    -- ============================================
+    -- 1) MODO "ESPERANDO TECLA" (reasignar bind)
+    -- ============================================
+if waitingKey[playerName] and down then
+    local actionId = waitingKey[playerName]
+    waitingKey[playerName] = nil
+
+    if not keybinds[playerName] then
+        initKeybinds(playerName)
+    end
+    if not keybinds[playerName] then
+        return
+    end
+
+    -- ESC cancela
+    if keyCode == 27 then
+        showConfig(playerName)
+        return
+    end
+
+    -- Reservadas por el juego
+    if RESERVED_KEYS[keyCode] then
+        tfm.exec.chatMessage("<R>[Keys]</R> Esa tecla está reservada por el juego.", playerName)
+        showConfig(playerName)
+        return
+    end
+
+    -- Solo permitimos el rango seguro
+    if not isAllowedKey(keyCode) then
+        tfm.exec.chatMessage("<R>[Keys]</R> Solo se permiten letras (A-Z), números (0-9) y SPACE.", playerName)
+        showConfig(playerName)
+        return
+    end
+
+    local oldKey = keybinds[playerName][actionId]
+
+    -- Buscar conflicto
+    local conflict = nil
+    for id, code in pairs(keybinds[playerName]) do
+        if code == keyCode and id ~= actionId then
+            conflict = id
+            break
+        end
+    end
+
+    -- Asignar
+    keybinds[playerName][actionId] = keyCode
+
+    -- SWAP limpio
+    if conflict then
+        if oldKey and isAllowedKey(oldKey) then
+            keybinds[playerName][conflict] = oldKey
+        else
+            -- Fallback al default de esa acción
+            for _, action in ipairs(KEY_ACTIONS) do
+                if action.id == conflict then
+                    keybinds[playerName][conflict] = action.default
+                    break
+                end
+            end
+        end
+    end
+
+    rebindKeys(playerName)
+
+    local msg = "<J>[Keys]</J> <N>" .. actionId .. "</N> ahora usa <V>" .. keyName(keyCode) .. "</V>"
+    if conflict then
+        msg = msg .. " <N>(intercambiado con " .. conflict .. ")</N>"
+    end
+    tfm.exec.chatMessage(msg, playerName)
+
+    showConfig(playerName)
+    return
+end
+
+    -- ============================================
+    -- 2) SI EL MENÚ ESTÁ ABIERTO, BLOQUEA EL RESTO
+    -- ============================================
+    if configOpen[playerName] then
+        local cfgKey = getKeyForAction(playerName, "config")
+        if keyCode == cfgKey and down then
+            toggleConfig(playerName)
+        end
+        return
+    end
+
+    -- ============================================
+    -- 3) DESPACHO NORMAL POR ACCIÓN
+    -- ============================================
+    local action = getActionForKey(playerName, keyCode)
+
+    -- Manejo de soltar tecla (solo para double jump)
+    if not down then
+        if action == "doublejump" then
+            jumpKeyDown[playerName] = false
+        end
+        return
+    end
+
+    -- A partir de aquí es "down" (tecla pulsada)
+    if action == "help" then
+        markPlayerMoved(playerName)
+        toggleHelp(playerName)
+        return
+    end
+
+    if action == "config" then
+        toggleConfig(playerName)
+        return
+    end
+
+    if gameEnded == false then
+        if action == "leaderboard" then
+            markPlayerMoved(playerName)
+            toggleLeaderboard(playerName)
+            return
+        end
+
+        if action == "profile" then
+            markPlayerMoved(playerName)
+            toggleProfile(playerName)
+            return
+        end
+
+               if action == "snowball" then
+            markPlayerMoved(playerName)
+            throwSnowball(playerName)
+            return
+        end
+
+        if action == "hook" then
+            markPlayerMoved(playerName)
+            throwHook(playerName)
+            return
+        end
+
+        if action == "blockdrop" then
+            markPlayerMoved(playerName)
+            useBlockDrop(playerName)
+            return
+        end
+
+        if action == "collect" then
+
+            markPlayerMoved(playerName)
+            tryCollectBonus(playerName, xPlayerPosition, yPlayerPosition)
+            return
+        end
+
+        if action == "doublejump" then
+            -- --- Lógica original del SPACE (doble salto) ---
+            if not spawnPlatformActive then
+                if jumpKeyDown[playerName] ~= true then
+                    jumpKeyDown[playerName] = true
+                    local cd = doubleJumpCooldown[playerName] or 0
+                    local state = jumpState[playerName] or 0
+
+                    if
+                        cd <= 0 and tfm.get.room.playerList[playerName] and
+                            not tfm.get.room.playerList[playerName].isDead
+                     then
+                        if state == 1 then
+                            tfm.exec.movePlayer(playerName, 0, 0, true, 0, -55, false)
+                            tfm.exec.displayParticle(10, xPlayerPosition, yPlayerPosition + 12, 0, 2, 0, 0, nil)
+                            tfm.exec.displayParticle(10, xPlayerPosition - 6, yPlayerPosition + 10, -1, 1.5, 0, 0, nil)
+                            tfm.exec.displayParticle(10, xPlayerPosition + 6, yPlayerPosition + 10, 1, 1.5, 0, 0, nil)
+                            tfm.exec.displayParticle(24, xPlayerPosition, yPlayerPosition + 10, 0, 1.2, 0, 0, nil)
+                            doubleJumpCooldown[playerName] = 10
+                            jumpState[playerName] = 0
+                            jumpTimer[playerName] = 0
+                            updateDoubleJumpHUD(playerName)
+                        else
+                            jumpState[playerName] = 1
+                            jumpTimer[playerName] = 0
+                        end
+                    end
+                end
+            else
+                jumpState[playerName] = 0
+                jumpTimer[playerName] = 0
+            end
+
+            -- Respawn con doble salto si está muerto
+            if
+                tfm.get.room.playerList[playerName] and tfm.get.room.playerList[playerName].isDead == true and
+                    eliminatedPlayers[playerName] ~= true
+             then
+                respawn(playerName)
+            end
+            return
+        end
+    end
+end
+
+function tryCollectBonus(playerName, x, y)
+    if not tfm.get.room.playerList[playerName] then
+        return
+    end
+    if tfm.get.room.playerList[playerName].isDead then
+        return
+    end
+
+    for i, b in ipairs(bonusList) do
+        local xDistance = math.abs(x - b.x)
+        local yDistance = math.abs(y - b.y)
+
+        if xDistance < 48 and yDistance < 48 then
+            iBonus = b.index
+            setMapTitle(playerName .. " " .. bonus[iBonus].title)
+            tfm.exec.displayParticle(15, x, y, 0, 0, 0, 0, nil)
+            tfm.exec.setPlayerScore(playerName, 20, true)
+            giveBonus(playerName)
+
+            table.remove(bonusList, i)
+
+            local newB = {
+                index = math.random(1, #bonus),
+                x = math.random(40, 760),
+                y = math.random(60, 360)
+            }
+            table.insert(bonusList, newB)
+            break
+        end
+    end
+end
+
+function throwSnowball(playerName)
+    local player = tfm.get.room.playerList[playerName]
+    if not player or player.isDead then
+        return
+    end
+    if inLobby or gameEnded then
+        return
+    end
+    if spawnPlatformActive then
+        return
+    end
+
+    local cd = snowballCooldown[playerName] or 0
+    if cd > 0 then
+        return
+    end
+
+    local dir = player.isFacingRight and 1 or -1
+    -- Un poco más adelante para que no choque con vos y desaparezca
+    local x = player.x + (dir * 25)
+    local y = player.y - 2
+
+    -- Bolita de nieve real (ataque)
+    -- Velocidad 15 = más rápida que 10, sin romper el objeto
+    tfm.exec.addShamanObject(34, x, y, 0, dir * 15, -2)
+
+    -- Efecto visual al tirar
+    tfm.exec.displayParticle(1, x, y, dir * 2, -0.8, 0, 0, nil)
+
+        snowballCooldown[playerName] = 5
+    updateSnowballHUD(playerName)
+end
+
+-- ========== GRAPPLE HOOK (J) ==========
+function isPlayerCrouching(playerName)
+    local held = keyIsDown[playerName]
+    if not held then
+        return false
+    end
+    if held[40] then -- Down Arrow, siempre disponible
+        return true
+    end
+    local collectKey = getKeyForAction(playerName, "collect")
+    if collectKey and held[collectKey] then -- la tecla que el jugador use para agacharse
+        return true
+    end
+    return false
+end
+
+function findNearestPlayer(playerName, maxDist)
+    local me = tfm.get.room.playerList[playerName]
+    if not me then
+        return nil
+    end
+
+    local nearest = nil
+    local nearestDist = maxDist
+
+    for name, p in pairs(tfm.get.room.playerList) do
+        if name ~= playerName and not p.isDead then
+            local dx = p.x - me.x
+            local dy = p.y - me.y
+            local dist = math.sqrt(dx * dx + dy * dy)
+            if dist <= nearestDist then
+                nearestDist = dist
+                nearest = name
+            end
+        end
+    end
+
+    return nearest
+end
+
+function drawHookLine(x1, y1, x2, y2)
+    local steps = 10
+    for i = 0, steps do
+        local t = i / steps
+        local x = x1 + (x2 - x1) * t
+        local y = y1 + (y2 - y1) * t
+        tfm.exec.displayParticle(21, x, y, 0, 0, 0, 0, nil)
+    end
+end
+
+function throwHook(playerName)
+    local me = tfm.get.room.playerList[playerName]
+    if not me or me.isDead then
+        return
+    end
+    if inLobby or gameEnded or spawnPlatformActive then
+        return
+    end
+
+    local cd = hookCooldown[playerName] or 0
+    if cd > 0 then
+        return
+    end
+
+    local target = findNearestPlayer(playerName, HOOK_MAX_DISTANCE)
+    if not target then
+        tfm.exec.chatMessage("<V>[Hook]</V> No mouse close enough to hook.", playerName)
+        return
+    end
+
+    local targetPlayer = tfm.get.room.playerList[target]
+    drawHookLine(me.x, me.y, targetPlayer.x, targetPlayer.y)
+
+    if isPlayerCrouching(playerName) then
+        -- Agachado: el que tira del gancho viaja HACIA el objetivo
+        local dx = targetPlayer.x - me.x
+        local dy = targetPlayer.y - me.y
+        local d = math.sqrt(dx * dx + dy * dy)
+        if d > 1 then
+            tfm.exec.movePlayer(playerName, 0, 0, true, (dx / d) * HOOK_FORCE_X, (dy / d) * HOOK_FORCE_Y, false)
+        end
+    else
+        -- De pie: el objetivo es atraído hacia quien tira del gancho
+        local dx = me.x - targetPlayer.x
+        local dy = me.y - targetPlayer.y
+        local d = math.sqrt(dx * dx + dy * dy)
+        if d > 1 then
+            tfm.exec.movePlayer(target, 0, 0, true, (dx / d) * HOOK_FORCE_X, (dy / d) * HOOK_FORCE_Y, false)
+        end
+    end
+
+    hookCooldown[playerName] = HOOK_COOLDOWN_TIME
+    updateHookHUD(playerName)
+end
+
+lastHookHUD = {}
+
+function updateHookHUD(playerName)
+    local player = tfm.get.room.playerList[playerName]
+    if not player or player.isDead or inLobby or gameEnded or isMenuOpen(playerName) then
+        if lastHookHUD[playerName] ~= nil then
+            ui.removeTextArea(uiHookHUD, playerName)
+            lastHookHUD[playerName] = nil
+        end
+        return
+    end
+
+    local cd = hookCooldown[playerName] or 0
+    local text = ""
+    local borderColor = 0xC084FC
+    local bgColor = 0x08101C
+
+    if spawnPlatformActive then
+        text =
+            "<p align='center'><font size='9' color='#64748B'><b>HOOK</b></font><br><font size='8' color='#94A3B8'>WAIT</font></p>"
+        borderColor = 0x334155
+    elseif cd <= 0 then
+        text =
+            "<p align='center'><font size='9' color='#C084FC'><b>HOOK</b></font><br><font size='9' color='#00FF88'><b>READY</b></font></p>"
+        borderColor = 0xC084FC
+    else
+        local sec = math.ceil(cd)
+        text =
+            "<p align='center'><font size='9' color='#94A3B8'><b>HOOK</b></font><br><font size='9' color='#F59E0B'><b>" ..
+            sec .. "s</b></font></p>"
+        borderColor = 0x475569
+    end
+
+    if lastHookHUD[playerName] ~= text then
+        ui.addTextArea(uiHookHUD, text, playerName, -70, 140, 60, 34, bgColor, borderColor, 0.75, true)
+        lastHookHUD[playerName] = text
+    end
+end
+
+-- ========== EMERGENCY BLOCK (B) ==========
+function useBlockDrop(playerName)
+    local player = tfm.get.room.playerList[playerName]
+    if not player or player.isDead then
+        return
+    end
+    if inLobby or gameEnded or spawnPlatformActive then
+        return
+    end
+
+    local cd = blockDropCooldown[playerName] or 0
+    if cd > 0 then
+        return
+    end
+
+    local blockType = pickAlternateBlockType()
+    local x = player.x
+    local y = player.y + 12
+
+    blockDropIdCounter = blockDropIdCounter + 1
+    local id = blockDropIdCounter
+
+    tfm.exec.addPhysicObject(
+        id,
+        x,
+        y,
+        {type = blockType, height = 15, width = 15, angle = 0, friction = 0.3, restitution = 0.2, dynamic = false}
+    )
+
+    -- Reutilizamos el sistema de limpieza de objetos temporales (meteoros)
+    -- para que este bloque se borre solo después de BLOCK_DROP_DURATION.
+    table.insert(tempObjects, {id = id, timer = BLOCK_DROP_DURATION})
+
+    -- Partícula distinta a la de regeneración de bloques (9), para que se note que es de la habilidad
+    tfm.exec.displayParticle(32, x, y, 0, -0.5, 0, 0, nil)
+
+    blockDropCooldown[playerName] = BLOCK_DROP_COOLDOWN_TIME
+    updateBlockDropHUD(playerName)
+end
+
+lastBlockDropHUD = {}
+
+function updateBlockDropHUD(playerName)
+    local player = tfm.get.room.playerList[playerName]
+    if not player or player.isDead or inLobby or gameEnded or isMenuOpen(playerName) then
+        if lastBlockDropHUD[playerName] ~= nil then
+            ui.removeTextArea(uiBlockDropHUD, playerName)
+            lastBlockDropHUD[playerName] = nil
+        end
+        return
+    end
+
+    local cd = blockDropCooldown[playerName] or 0
+    local text = ""
+    local borderColor = 0xA3E635
+    local bgColor = 0x08101C
+
+    if spawnPlatformActive then
+        text =
+            "<p align='center'><font size='9' color='#64748B'><b>BLOCK</b></font><br><font size='8' color='#94A3B8'>WAIT</font></p>"
+        borderColor = 0x334155
+    elseif cd <= 0 then
+        text =
+            "<p align='center'><font size='9' color='#A3E635'><b>BLOCK</b></font><br><font size='9' color='#00FF88'><b>READY</b></font></p>"
+        borderColor = 0xA3E635
+    else
+        local sec = math.ceil(cd)
+        text =
+            "<p align='center'><font size='9' color='#94A3B8'><b>BLOCK</b></font><br><font size='9' color='#F59E0B'><b>" ..
+            sec .. "s</b></font></p>"
+        borderColor = 0x475569
+    end
+
+    if lastBlockDropHUD[playerName] ~= text then
+        ui.addTextArea(uiBlockDropHUD, text, playerName, -70, 100, 60, 34, bgColor, borderColor, 0.75, true)
+        lastBlockDropHUD[playerName] = text
+    end
+end
+
+-- Giving bonus.
+function giveBonus(playerName)
+if roundStatsEnabled then
+    addStat(playerName, "bonusesCollected", 1)
+end
+    if #blockList < 1 then
+        return
+    end
+    if iBonus == 1 then
+        tfm.exec.snow(5, 20)
+        for i = 0, 20 do
+            block = blockList[math.random(1, #blockList)]
+            for n = 0, 3 do
+                tfm.exec.displayParticle(
+                    3,
+                    block.x,
+                    block.y,
+                    math.random(-1, 1) * math.random(),
+                    math.random(-1, 1) * math.random(),
+                    0,
+                    0,
+                    nil
+                )
+            end
+            tfm.exec.addPhysicObject(
+                block.id,
+                block.x,
+                block.y,
+                {type = 1, height = 10, width = 10, angle = 45, friction = 0, restitution = 0.2, dynamic = false}
+            )
+            block.type = 1
+            block.height = 10
+            block.width = 10
+            block.angle = 45
+            block.friction = 0
+            block.restitution = 0.2
+            block.dynamic = false
+        end
+    elseif iBonus == 2 then
+        for i = 0, 20 do
+            block = blockList[math.random(1, #blockList)]
+            for n = 0, 3 do
+                tfm.exec.displayParticle(
+                    3,
+                    block.x,
+                    block.y,
+                    math.random(-1, 1) * math.random(),
+                    math.random(-1, 1) * math.random(),
+                    0,
+                    0,
+                    nil
+                )
+            end
+            tfm.exec.addPhysicObject(
+                block.id,
+                block.x,
+                block.y,
+                {type = 2, height = 10, width = 10, angle = 45, friction = 0, restitution = 1.2, dynamic = false}
+            )
+            block.type = 2
+            block.height = 10
+            block.width = 10
+            block.angle = 45
+            block.friction = 0
+            block.restitution = 1.2
+            block.dynamic = false
+        end
+    elseif iBonus == 3 then
+        for i = 0, 20 do
+            block = blockList[math.random(1, #blockList)]
+            for n = 0, 3 do
+                tfm.exec.displayParticle(
+                    3,
+                    block.x,
+                    block.y,
+                    math.random(-1, 1) * math.random(),
+                    math.random(-1, 1) * math.random(),
+                    0,
+                    0,
+                    nil
+                )
+            end
+            tfm.exec.addPhysicObject(
+                block.id,
+                block.x,
+                block.y,
+                {type = 3, height = 10, width = 10, angle = 45, friction = 0, restitution = 20, dynamic = false}
+            )
+            block.type = 3
+            block.height = 10
+            block.width = 10
+            block.angle = 45
+            block.friction = 0
+            block.restitution = 20
+            block.dynamic = false
+        end
+    elseif iBonus == 4 then
+        for i = 0, 40 do
+            block = blockList[math.random(1, #blockList)]
+            for n = 0, 3 do
+                tfm.exec.displayParticle(
+                    3,
+                    block.x,
+                    block.y,
+                    math.random(-1, 1) * math.random(),
+                    math.random(-1, 1) * math.random(),
+                    0,
+                    0,
+                    nil
+                )
+            end
+            tfm.exec.addPhysicObject(
+                block.id,
+                block.x,
+                block.y,
+                {type = 6, height = 15, width = 15, angle = 0, friction = 0.3, restitution = 0.2, dynamic = false}
+            )
+            block.type = 6
+            block.height = 15
+            block.width = 15
+            block.angle = 0
+            block.friction = 0.3
+            block.restitution = 0.2
+            block.dynamic = false
+        end
+    elseif iBonus == 5 then
+        for n = 1, #blockList do
+            block = blockList[n]
+            if block.dynamic == false then
+                angle = block.angle
+                if angle == 0 then
+                    angle = 45
+                else
+                    angle = 0
+                end
+                tfm.exec.addPhysicObject(
+                    block.id,
+                    block.x,
+                    block.y,
+                    {
+                        type = block.type,
+                        height = block.height,
+                        width = block.width,
+                        angle = angle,
+                        friction = block.friction,
+                        restitution = block.restitution,
+                        dynamic = false
+                    }
+                )
+                block.type = block.type
+                block.height = block.height
+                block.width = block.width
+                block.angle = angle
+                block.friction = block.friction
+                block.restitution = block.restitution
+                block.dynamic = false
+            end
+        end
+
+       elseif iBonus == 6 then
+        -- GRAVITY
+        gravityPlayers[playerName] = 4
+        tfm.exec.setPlayerGravityScale(playerName, 0.25)
+        setMapTitle(playerName .. " activated Gravity!")
+
+        local p = tfm.get.room.playerList[playerName]
+        if p then
+            for i = 1, 12 do
+                tfm.exec.displayParticle(
+                    14,
+                    p.x + math.random(-25, 25),
+                    p.y + math.random(-25, 25),
+                    math.random(-1, 1),
+                    -math.random(),
+                    0,
+                    0,
+                    nil
+                )
+            end
+        end
+    end
+end
+
+function eventChatCommand(playerName, command)
+    local args = {}
+    for word in string.gmatch(command, "%S+") do
+        table.insert(args, word)
+    end
+
+    local cmd = string.lower(args[1] or "")
+
+    -- Comando público para todos
+    if cmd == "help" or cmd == "info" then
+        showHelp(playerName, "welcome")
+        return
+    end
+
+    if cmd == "skins" or cmd == "auras" then
+        toggleSkins(playerName)
+        return
+    end
+
+      if cmd == "keys" or cmd == "config" then
+        if showConfig then
+            showConfig(playerName)
+        end
+        return
+    end
+
+    if cmd == "profile" then
+        local targetRaw = args[2]
+        local target = playerName
+        if targetRaw then
+            local found = findPlayerStatsName(targetRaw)
+            if found then
+                target = found
+            else
+                tfm.exec.chatMessage("<V>[Profile]</V> Player not found: <R>" .. targetRaw .. "</R>", playerName)
+                return
+            end
+        end
+        showProfile(playerName, target)
+        return
+    end
+
+if cmd == "staff" then
+    local staffList = {}
+    local onlineCount = 0
+
+    for name, _ in pairs(admins) do
+        if tfm.get.room.playerList[name] then
+            table.insert(staffList, "<VP>" .. name .. "</VP>")
+            onlineCount = onlineCount + 1
+        else
+            table.insert(staffList, "<R>" .. name .. "</R>")
+        end
+    end
+
+    if #staffList == 0 then
+        tfm.exec.chatMessage("<J>[Asteroids]</J> <N>No staff members configured.</N>", playerName)
+    else
+        tfm.exec.chatMessage("<J>[Asteroids]</J> <N>Staff list:</N> " .. table.concat(staffList, "<N>, </N>"), playerName)
+
+        if onlineCount == 0 then
+            tfm.exec.chatMessage("<J>[Asteroids]</J> <N>No staff members are currently online.</N>", playerName)
+        else
+            tfm.exec.chatMessage("<J>[Asteroids]</J> <VP>" .. onlineCount .. " staff member(s) online.</VP>", playerName)
+        end
+    end
+    return
+end
+
+-- Solo Drekkemaus puede agregar o quitar staff
+if cmd == "addstaff" then
+    if playerName ~= "Drekkemaus#0951" then
+        tfm.exec.chatMessage("<R>[Asteroids]</R> Only Drekkemaus can manage the staff.", playerName)
+        return
+    end
+
+    local target = args[2]
+    if not target then
+        tfm.exec.chatMessage("<J>[Asteroids]</J> Usage: <V>!addstaff PlayerName#0000</V>", playerName)
+        return
+    end
+
+    admins[target] = true
+    tfm.exec.chatMessage("<J>[Asteroids]</J> <VP>" .. target .. "</VP> has been added to the staff.", playerName)
+    tfm.exec.chatMessage("<J>[Asteroids]</J> You have been added to the staff by Drekkemaus.", target)
+    return
+end
+
+if cmd == "removestaff" then
+    if playerName ~= "Drekkemaus#0951" then
+        tfm.exec.chatMessage("<R>[Asteroids]</R> Only Drekkemaus can manage the staff.", playerName)
+        return
+    end
+
+    local target = args[2]
+    if not target then
+        tfm.exec.chatMessage("<J>[Asteroids]</J> Usage: <V>!removestaff PlayerName#0000</V>", playerName)
+        return
+    end
+
+    if target == "Drekkemaus#0951" then
+        tfm.exec.chatMessage("<R>[Asteroids]</R> You cannot remove yourself.", playerName)
+        return
+    end
+
+    admins[target] = nil
+    tfm.exec.chatMessage("<J>[Asteroids]</J> <R>" .. target .. "</R> has been removed from the staff.", playerName)
+    tfm.exec.chatMessage("<J>[Asteroids]</J> You have been removed from the staff.", target)
+    return
+end
+
+-- Reset ALL stats
+if cmd == "resetstats" then
+    if playerName ~= "Drekkemaus#0951" then
+        tfm.exec.chatMessage("<R>[Asteroids]</R> Only Drekkemaus can reset stats.", playerName)
+        return
+    end
+
+    playerStats = {}
+
+    for name in pairs(tfm.get.room.playerList) do
+        initStats(name)
+        savePlayerStats(name)
+    end
+
+    tfm.exec.chatMessage("<J>[Asteroids]</J> <R>All player statistics have been completely reset.</R>")
+    return
+end
+
+-- Reset stats of a specific player
+if cmd == "resetplayer" then
+    if playerName ~= "Drekkemaus#0951" then
+        tfm.exec.chatMessage("<R>[Asteroids]</R> Only Drekkemaus can reset player stats.", playerName)
+        return
+    end
+
+    local target = args[2]
+    if not target then
+        tfm.exec.chatMessage("<J>[Asteroids]</J> Usage: <V>!resetplayer PlayerName#0000</V>", playerName)
+        return
+    end
+
+    -- Create empty stats
+    playerStats[target] = {
+        roundsPlayed = 0,
+        roundWins = 0,
+        seriesPlayed = 0,
+        seriesWins = 0,
+        deaths = 0,
+        bonusesCollected = 0
+    }
+
+    savePlayerStats(target)
+
+    tfm.exec.chatMessage("<J>[Asteroids]</J> <R>Stats of <V>" .. target .. "</V> have been reset.</R>", playerName)
+
+    -- Notify the player if they are in the room
+    if tfm.get.room.playerList[target] then
+        tfm.exec.chatMessage("<J>[Asteroids]</J> <R>Your statistics have been reset by an administrator.</R>", target)
+    end
+    return
+end
+
+    -- Solo admins pueden usar los siguientes comandos
+    if not admins[playerName] then
+        return
+    end
+
+       if cmd == "kill" and args[2] then
+        local target = args[2]
+        if tfm.get.room.playerList[target] then
+            deathReason[target] = "an admin"
+            tfm.exec.killPlayer(target)
+            tfm.exec.chatMessage("<V>[Admin]</V> " .. target .. " was killed.", playerName)
+        end
+    elseif cmd == "addwins" then
+        local target = args[2]
+        local amount = tonumber(args[3])
+
+        if not target or not amount then
+            tfm.exec.chatMessage("<V>[Admin]</V> Usage: <J>!addwins PlayerName#0000 amount</J>", playerName)
+            return
+        end
+
+        initStats(target)
+
+        -- Guardamos el valor actual ANTES de modificarlo, para poder deshacer después
+        winsBackup[target] = playerStats[target].roundWins or 0
+
+        addStat(target, "roundWins", amount)
+
+        tfm.exec.chatMessage(
+            "<V>[Admin]</V> " .. target .. " now has <J>" .. playerStats[target].roundWins .. "</J> round wins. (was " .. winsBackup[target] .. ")",
+            playerName
+        )
+    elseif cmd == "undowins" then
+        local target = args[2] or playerName
+
+        if winsBackup[target] == nil then
+            tfm.exec.chatMessage("<V>[Admin]</V> No hay ningún cambio guardado para deshacer en " .. target .. ".", playerName)
+            return
+        end
+
+        initStats(target)
+        playerStats[target].roundWins = winsBackup[target]
+        savePlayerStats(target)
+        checkAuraUnlocks(target, false) -- re-evalúa auras desbloqueadas sin mandar mensaje de "nuevo rango"
+
+        tfm.exec.chatMessage(
+            "<V>[Admin]</V> " .. target .. " wins restored to <J>" .. winsBackup[target] .. "</J>.",
+            playerName
+        )
+
+        winsBackup[target] = nil
+    elseif cmd == "aura" then
+        local arg1 = string.lower(args[2] or "")
+        local arg2 = args[3] -- nombre del otro jugador (opcional)
+
+        -- !aura help
+        if arg1 == "" or arg1 == "help" then
+            tfm.exec.chatMessage("<V>[Aura]</V> Giratorias: <J>!aura fire | ice | void | wind</J>", playerName)
+            tfm.exec.chatMessage(
+                "<V>[Aura]</V> Estáticas a los lados: <J>!aura celestial | glow | magic | star</J>",
+                playerName
+            )
+            tfm.exec.chatMessage("<V>[Aura]</V> Para quitar: <J>!aura off</J>", playerName)
+            return
+        end
+
+        -- A quién se le aplica
+        local target = playerName
+        if arg2 then
+            target = arg2
+            if not tfm.get.room.playerList[target] then
+                tfm.exec.chatMessage("<V>[Aura]</V> Jugador no encontrado: <R>" .. target .. "</R>", playerName)
+                return
+            end
+        end
+
+        -- Quitar aura
+        if arg1 == "off" or arg1 == "none" then
+            playerAura[target] = nil
+            safeChat("<V>[Aura]</V> Aura quitada a <J>" .. target .. "</J>", playerName)
+            return
+        end
+
+        -- Poner aura nativa
+        if auraTypes[arg1] then
+            playerAura[target] = auraTypes[arg1]
+            safeChat("<V>[Aura]</V> Aura <J>" .. arg1 .. "</J> activada en <J>" .. target .. "</J>", playerName)
+            if target ~= playerName then
+                safeChat("<V>[Aura]</V> Un admin te puso el aura <J>" .. arg1 .. "</J>", target)
+            end
+        else
+            safeChat(
+                "<V>[Aura]</V> Opciones: <J>celestial | fire | ice | void | star | wind | glow | magic | off</J>",
+                playerName
+            )
+        end
+    elseif cmd == "respawn" and args[2] then
+        local target = args[2]
+        if tfm.get.room.playerList[target] then
+            tfm.exec.respawnPlayer(target)
+            tfm.exec.chatMessage("<V>[Admin]</V> " .. target .. " was respawned.", playerName)
+        end
+    elseif cmd == "restart" then
+        gameEnded = true
+        timer = 0
+        tfm.exec.chatMessage("<V>[Admin]</V> Round restarted.", playerName)
+    elseif cmd == "skip" then
+        gameEnded = true
+        timer = 0
+        tfm.exec.chatMessage("<V>[Admin]</V> Round skipped.", playerName)
+    elseif cmd == "disaster" then
+        local specific = string.lower(args[2] or "")
+
+        if
+            specific == "earthquake" or specific == "meteor" or specific == "wind" or specific == "tornado" or
+                specific == "eclipse" or
+                specific == "apocalypse"
+         then
+            disasterTimer = 16.0
+            pendingDisaster = specific
+            lastDisaster = specific
+            showDisasterWarning(specific)
+            tfm.exec.chatMessage(
+                "<V>[Admin]</V> Disaster forced: <J>" .. string.upper(specific) .. "</J> (Starting in 3s...)",
+                playerName
+            )
+        elseif specific == "list" or specific == "help" then
+            tfm.exec.chatMessage(
+                "<V>[Disaster]</V> Options: <J>meteor | wind | tornado | earthquake | eclipse | apocalypse</J>",
+                playerName
+            )
+        else
+            -- Random disaster
+            local pool = {"meteor", "wind", "tornado", "earthquake"}
+            if eclipseCount < 2 then
+                table.insert(pool, "eclipse")
+            end
+            local pick = pool[math.random(1, #pool)]
+
+            disasterTimer = 16.0
+            pendingDisaster = pick
+            lastDisaster = pick
+            showDisasterWarning(pick)
+            tfm.exec.chatMessage(
+                "<V>[Admin]</V> Random disaster forced: <J>" .. string.upper(pick) .. "</J> (Starting in 3s...)",
+                playerName
+            )
+        end
+    elseif cmd == "start" then
+        if inLobby then
+            inLobby = false
+            lobbyPaused = false
+            seriesRound = 0
+            seriesWins = {}
+            seriesHadValidRound = false
+            ui.removeTextArea(uiLobby, nil)
+            start()
+            tfm.exec.chatMessage("<V>[Admin]</V> Lobby skipped.", playerName)
+        else
+            tfm.exec.chatMessage("<V>[Admin]</V> Not in lobby.", playerName)
+        end
+    elseif cmd == "pause" then
+        if inLobby then
+            lobbyPaused = true
+            showLobbyHUD()
+            setMapTitle("LOBBY | PAUSED")
+            tfm.exec.chatMessage("<V>[Admin]</V> Lobby paused.", playerName)
+        else
+            tfm.exec.chatMessage("<V>[Admin]</V> Not in lobby.", playerName)
+        end
+    elseif cmd == "go" then
+        if inLobby then
+            lobbyPaused = false
+            showLobbyHUD()
+            setMapTitle("LOBBY | Starting in " .. math.ceil(lobbyTimer) .. "s")
+            tfm.exec.chatMessage("<V>[Admin]</V> Lobby resumed.", playerName)
+        else
+            tfm.exec.chatMessage("<V>[Admin]</V> Not in lobby.", playerName)
+        end
+    end
+end
+
+for name in pairs(tfm.get.room.playerList) do
+    loadPlayerStats(name)
+end
+enterLobby()
+
+-- =====================================================================
+-- SISTEMA DE KEYBINDS (configuración de teclas por jugador) - VERSIÓN CORREGIDA
+-- =====================================================================
+
+local KEY_ACTIONS = {
+    { id = "snowball",    label = "Throw Snowball",   default = 67 },  -- C
+    { id = "collect",     label = "Collect Bonus",    default = 83 },  -- S
+    { id = "doublejump",  label = "Double Jump",      default = 32 },  -- SPACE
+    { id = "hook",        label = "Grapple Hook",     default = 74 },  -- J
+    { id = "blockdrop",   label = "Emergency Block",  default = 66 },  -- B
+    { id = "leaderboard", label = "Open Leaderboard", default = 76 },  -- L
+    { id = "profile",     label = "Open Profile",     default = 80 },  -- P
+    { id = "help",        label = "Open Help",        default = 72 },  -- H
+    { id = "config",      label = "Open Config",      default = 75 },  -- K
+}
+
+keybinds = {}
+waitingKey = {}
+configOpen = {}
+currentlyBound = {}          -- NUEVO: trackea exactamente qué teclas tiene cada jugador
+
+uiConfigBg    = 1000
+uiConfigTitle = 1001
+uiConfigClose = 1002
+uiConfigBody  = 1003
+uiConfigHint  = 1004
+uiConfigBody2 = 1005
+
+local KEY_NAMES = {
+    [32] = "SPACE", [37] = "LEFT", [38] = "UP", [39] = "RIGHT", [40] = "DOWN",
+    [65] = "A", [66] = "B", [67] = "C", [68] = "D", [69] = "E", [70] = "F",
+    [71] = "G", [72] = "H", [73] = "I", [74] = "J", [75] = "K", [76] = "L",
+    [77] = "M", [78] = "N", [79] = "O", [80] = "P", [81] = "Q", [82] = "R",
+    [83] = "S", [84] = "T", [85] = "U", [86] = "V", [87] = "W", [88] = "X",
+    [89] = "Y", [90] = "Z",
+    [48] = "0", [49] = "1", [50] = "2", [51] = "3", [52] = "4",
+    [53] = "5", [54] = "6", [55] = "7", [56] = "8", [57] = "9",
+}
+
+function keyName(code)
+    return KEY_NAMES[code] or ("#" .. tostring(code))
+end
+
+-- Teclas que el juego usa y no se pueden reasignar
+RESERVED_KEYS = {
+    [27] = true, -- ESC
+    [9]  = true, -- TAB
+    [13] = true, -- ENTER
+    [37] = true, [38] = true, [39] = true, [40] = true, -- Flechas
+}
+
+-- Solo permitimos teclas que sabemos manejar de forma segura
+
+function isAllowedKey(code)
+    return code == 32 or (code >= 65 and code <= 90) or (code >= 48 and code <= 57)
+end
+
+function initKeybinds(playerName)
+    if keybinds[playerName] then return end
+    keybinds[playerName] = {}
+    for _, action in ipairs(KEY_ACTIONS) do
+        keybinds[playerName][action.id] = action.default
+    end
+end
+
+function rebindKeys(playerName)
+    -- Ya no hace falta hacer nada acá: las teclas A-Z, 0-9 y SPACE
+    -- quedan bindeadas para siempre desde bindAllPlayerKeys().
+    -- Cambiar de tecla es solo actualizar la tabla keybinds, no la API.
+end
+
+function bindAllPlayerKeys(playerName)
+    for c = 65, 90 do
+        pcall(tfm.exec.bindKeyboard, playerName, c, true, true)
+        pcall(tfm.exec.bindKeyboard, playerName, c, false, true)
+    end
+    for c = 48, 57 do
+        pcall(tfm.exec.bindKeyboard, playerName, c, true, true)
+        pcall(tfm.exec.bindKeyboard, playerName, c, false, true)
+    end
+    pcall(tfm.exec.bindKeyboard, playerName, 32, true, true)
+    pcall(tfm.exec.bindKeyboard, playerName, 32, false, true)
+    -- Down Arrow: no es reasignable (está en RESERVED_KEYS), pero la
+    -- bindeamos igual para poder detectar si el jugador la mantiene
+    -- apretada (se usa para el modo "agachado" del gancho).
+    pcall(tfm.exec.bindKeyboard, playerName, 40, true, true)
+    pcall(tfm.exec.bindKeyboard, playerName, 40, false, true)
+end
+
+function getActionForKey(playerName, keyCode)
+    local binds = keybinds[playerName]
+    if not binds then return nil end
+    for actionId, code in pairs(binds) do
+        if code == keyCode then
+            return actionId
+        end
+    end
+    return nil
+end
+
+function getKeyForAction(playerName, actionId)
+    local binds = keybinds[playerName]
+    if not binds then return nil end
+    return binds[actionId]
+end
+
+function hideConfig(playerName)
+    configOpen[playerName] = false
+    waitingKey[playerName] = nil
+    rebindKeys(playerName)
+    ui.removeTextArea(uiConfigBg, playerName)
+    ui.removeTextArea(uiConfigTitle, playerName)
+    ui.removeTextArea(uiConfigClose, playerName)
+    ui.removeTextArea(uiConfigBody, playerName)
+    ui.removeTextArea(uiConfigBody2, playerName)
+    ui.removeTextArea(uiConfigHint, playerName)
+end
+
+function toggleConfig(playerName)
+    if configOpen[playerName] then
+        hideConfig(playerName)
+    else
+        showConfig(playerName)
+    end
+end
+
+
+function showConfig(playerName)
+    configOpen[playerName] = true
+
+    if leaderboardOpen[playerName] then hideLeaderboard(playerName) end
+    if profileOpen[playerName] then hideProfile(playerName) end
+    if helpOpen[playerName] then hideHelp(playerName) end
+    if skinsOpen[playerName] then hideSkins(playerName) end
+
+    ui.addTextArea(uiConfigBg, "", playerName, 190, 40, 420, 320, 0x0B1220, 0x7C3AED, 0.96, true)
+
+    ui.addTextArea(uiConfigTitle,
+        "<p align='center'><font size='14' face='Lucida Console' color='#C4B5FD'><b>KEY CONFIGURATION</b></font></p>",
+        playerName, 200, 48, 400, 24, 0, 0, 0, true)
+
+    ui.addTextArea(uiConfigClose,
+        "<p align='right'><a href='event:config_close'><font size='13' color='#FF5555'><b>X</b></font></a></p>",
+        playerName, 570, 48, 30, 24, 0, 0, 0, true)
+
+    local ok, err = pcall(function()
+        local binds = keybinds[playerName]
+        if not binds then
+            initKeybinds(playerName)
+            binds = keybinds[playerName]
+        end
+
+        local function buildLine(action)
+            local code = binds[action.id] or action.default
+            local isWaiting = (waitingKey[playerName] == action.id)
+
+            local keyDisplay = isWaiting
+                and "<font color='#FFD700'><b>[PRESS A KEY...]</b></font>"
+                or  "<font color='#00E5FF'><b>[ " .. keyName(code) .. " ]</b></font>"
+
+            local changeBtn = isWaiting
+                and "<a href='event:config_cancel'><font color='#F87171'>[CANCEL]</font></a>"
+                or  "<a href='event:config_set_" .. action.id .. "'><font color='#94A3B8'>[CHANGE]</font></a>"
+
+            return "<font size='10' color='#E2E8F0'>" .. action.label .. "</font>" ..
+                "&nbsp;&nbsp;&nbsp;" .. keyDisplay ..
+                "&nbsp;&nbsp;&nbsp;" .. changeBtn
+        end
+
+        local half = math.ceil(#KEY_ACTIONS / 2)
+        local lines1, lines2 = {}, {}
+
+        for i, action in ipairs(KEY_ACTIONS) do
+            if i <= half then
+                table.insert(lines1, buildLine(action))
+            else
+                table.insert(lines2, buildLine(action))
+            end
+        end
+
+        ui.addTextArea(uiConfigBody,
+            "<p align='left'>&nbsp;&nbsp;" .. table.concat(lines1, "<br>&nbsp;&nbsp;") .. "</p>",
+            playerName, 200, 80, 400, 130, 0, 0, 0, true)
+
+        ui.addTextArea(uiConfigBody2,
+            "<p align='left'>&nbsp;&nbsp;" .. table.concat(lines2, "<br>&nbsp;&nbsp;") .. "</p>",
+            playerName, 200, 215, 400, 110, 0, 0, 0, true)
+
+        ui.addTextArea(uiConfigHint,
+            "<p align='center'><font size='8' color='#64748B'>Click [CHANGE], then press the key. Only A-Z, 0-9 and SPACE are allowed. Press K to close.</font></p>",
+            playerName, 200, 330, 400, 20, 0, 0, 0, true)
+    end)
+
+    if not ok then
+        ui.addTextArea(uiConfigBody,
+            "<p align='center'><font size='10' color='#F87171'>Error: " .. tostring(err) .. "</font></p>",
+            playerName, 200, 80, 400, 240, 0, 0, 0, true)
+    end
+end
+
+-- =====================================================================
+-- SKINS DE AURAS (!skins)
+-- =====================================================================
+
+skinsOpen = {}
+
+uiSkinsFrame      = 1100
+uiSkinsBg         = 1101
+uiSkinsTitle      = 1102
+uiSkinsClose      = 1103
+uiSkinsPrev       = 1104
+uiSkinsNext       = 1105
+uiSkinsPreviewBox = 1106
+uiSkinsCard1Head  = 1107
+uiSkinsCard1Body  = 1108
+uiSkinsCard2Head  = 1109
+uiSkinsCard2Body  = 1110
+uiSkinsCard3Head  = 1111
+uiSkinsCard3Body  = 1112
+uiSkinsChips      = 1113
+uiSkinsHint       = 1114
+
+function hideSkins(playerName)
+    skinsOpen[playerName] = false
+    ui.removeTextArea(uiSkinsFrame, playerName)
+    ui.removeTextArea(uiSkinsBg, playerName)
+    ui.removeTextArea(uiSkinsTitle, playerName)
+    ui.removeTextArea(uiSkinsClose, playerName)
+    ui.removeTextArea(uiSkinsPrev, playerName)
+    ui.removeTextArea(uiSkinsNext, playerName)
+    ui.removeTextArea(uiSkinsPreviewBox, playerName)
+    ui.removeTextArea(uiSkinsCard1Head, playerName)
+    ui.removeTextArea(uiSkinsCard1Body, playerName)
+    ui.removeTextArea(uiSkinsCard2Head, playerName)
+    ui.removeTextArea(uiSkinsCard2Body, playerName)
+    ui.removeTextArea(uiSkinsCard3Head, playerName)
+    ui.removeTextArea(uiSkinsCard3Body, playerName)
+    ui.removeTextArea(uiSkinsChips, playerName)
+    ui.removeTextArea(uiSkinsHint, playerName)
+end
+
+function showSkins(playerName)
+    skinsOpen[playerName] = true
+    initStats(playerName)
+
+    local s = playerStats[playerName]
+    local wins = s.roundWins or 0
+    local equipped = s.equippedAura or 0
+    local idx = skinsFocusIndex[playerName] or 0
+
+    local isAuto = (idx == 0)
+    local entry = (not isAuto) and rankAuraList[idx] or nil
+
+    local titleText, rankTag, flavorText, reqText, accentColorText, accentColorHex
+    local unlocked, isEquipped, progressWins, progressNeeded
+
+          if isAuto then
+        titleText = "AUTO"
+        rankTag = "Adapts to your rank"
+        flavorText = "Always shows the highest aura you've unlocked."
+        reqText = "None - available as soon as you unlock your first aura."
+        accentColorText = "#00E5FF"
+        accentColorHex = 0x00E5FF
+        unlocked = (getEquippedAuraId(playerName) ~= nil)
+        isEquipped = (equipped == 0)
+        progressWins = wins
+        progressNeeded = rankAuraList[1].threshold
+    else
+                titleText = string.upper(entry.label)
+        rankTag = "Rank " .. entry.rank
+        flavorText = auraFlavor[entry.rank] or ""
+        reqText = "Reach Rank " .. entry.rank .. " (" .. entry.threshold .. " round wins)."
+        accentColorText = auraColorText[entry.rank] or "#00E5FF"
+        accentColorHex = auraColorHex[entry.rank] or 0x00E5FF
+        unlocked = wins >= entry.threshold
+        isEquipped = (equipped == entry.id)
+        progressWins = wins
+        progressNeeded = entry.threshold
+    end
+
+    ui.addTextArea(uiSkinsFrame, "", playerName, 48, 14, 704, 372, 0x060A13, accentColorHex, 0.94, true)
+    ui.addTextArea(uiSkinsBg, "", playerName, 52, 18, 696, 364, 0x0B1220, 0x1E293B, 0.98, true)
+
+    ui.addTextArea(
+        uiSkinsTitle,
+        "<p align='center'><font size='15' face='Verdana' color='" .. accentColorText .. "'><b>" ..
+            titleText .. "</b></font><br><font size='9' color='#94A3B8'>" .. rankTag .. "</font></p>",
+        playerName, 160, 22, 480, 36, 0, 0, 0, true
+    )
+
+    ui.addTextArea(
+        uiSkinsClose,
+        "<p align='center'><a href='event:skins_close'><font size='12' color='#F87171'><b>[X]</b></font></a></p>",
+        playerName, 710, 22, 32, 22, 0, 0, 0, true
+    )
+
+    ui.addTextArea(
+        uiSkinsPrev,
+        "<p align='center'><a href='event:skins_prev'><font size='20' color='#94A3B8'><b>&lt;</b></font></a></p>",
+        playerName, 300, 84, 30, 40, 0, 0, 0, true
+    )
+    ui.addTextArea(uiSkinsPreviewBox, "", playerName, 340, 60, 120, 88, 0x05070C, accentColorHex, 0.92, true)
+    ui.addTextArea(
+        uiSkinsNext,
+        "<p align='center'><a href='event:skins_next'><font size='20' color='#94A3B8'><b>&gt;</b></font></a></p>",
+        playerName, 470, 84, 30, 40, 0, 0, 0, true
+    )
+
+    ui.addTextArea(uiSkinsCard1Head, "<p align='center'><font size='9' color='#FFFFFF'><b>DESCRIPTION</b></font></p>", playerName, 58, 168, 220, 20, 0x0E7490, 0x0E7490, 0.9, true)
+    ui.addTextArea(uiSkinsCard1Body, "<font size='9' color='#CBD5E1'>" .. flavorText .. "</font>", playerName, 64, 192, 208, 66, 0x0B1220, 0x1E293B, 0.85, true)
+
+    ui.addTextArea(uiSkinsCard2Head, "<p align='center'><font size='9' color='#FFFFFF'><b>REQUIREMENTS</b></font></p>", playerName, 290, 168, 220, 20, 0x991B1B, 0x991B1B, 0.9, true)
+    ui.addTextArea(uiSkinsCard2Body, "<font size='9' color='#CBD5E1'>" .. reqText .. "</font>", playerName, 296, 192, 208, 66, 0x0B1220, 0x1E293B, 0.85, true)
+
+    local statusBody
+       if unlocked then
+        if isEquipped then
+            statusBody = "<font size='10' color='#00FF88'><b>&#9733; EQUIPPED</b></font>"
+        else
+            statusBody = "<font size='9' color='#4ADE80'>Unlocked</font><br><a href='event:skins_equip_focused'><font size='10' color='#FFD700'><b>[ EQUIP ]</b></font></a>"
+        end
+    else
+        local pct = math.min(1, progressWins / progressNeeded)
+        local filled = math.floor(pct * 10)
+        local bar = string.rep("#", filled) .. string.rep("-", 10 - filled)
+        statusBody = "<font size='8' color='#94A3B8'>[" .. bar .. "]</font><br><font size='9' color='#F87171'>" ..
+            progressWins .. " / " .. progressNeeded .. " wins</font>"
+    end
+
+    ui.addTextArea(uiSkinsCard3Head, "<p align='center'><font size='9' color='#111827'><b>PROGRESS</b></font></p>", playerName, 522, 168, 220, 20, 0xCA8A04, 0xCA8A04, 0.9, true)
+    ui.addTextArea(uiSkinsCard3Body, "<p align='center'>" .. statusBody .. "</p>", playerName, 528, 192, 208, 66, 0x0B1220, 0x1E293B, 0.85, true)
+
+    local chips = {}
+    local autoChip
+    if idx == 0 then
+        autoChip = "<font size='9' color='#00E5FF'><b>[ AUTO ]</b></font>"
+    else
+        autoChip = "<a href='event:skins_focus_0'><font size='9' color='#64748B'>[ AUTO ]</font></a>"
+    end
+    table.insert(chips, autoChip)
+
+    for i, e in ipairs(rankAuraList) do
+        local chip
+        local color = auraColorText[e.rank] or "#94A3B8"
+        if i == idx then
+            chip = "<font size='9' color='" .. color .. "'><b>[ " .. string.upper(e.label) .. " ]</b></font>"
+        elseif wins >= e.threshold then
+            chip = "<a href='event:skins_focus_" .. i .. "'><font size='9' color='#94A3B8'>[ " .. string.upper(e.label) .. " ]</font></a>"
+        else
+            chip = "<a href='event:skins_focus_" .. i .. "'><font size='9' color='#334155'>[ " .. string.upper(e.label) .. " ]</font></a>"
+        end
+        table.insert(chips, chip)
+    end
+
+    ui.addTextArea(uiSkinsChips, "<p align='center'>" .. table.concat(chips, "&nbsp;&nbsp;") .. "</p>", playerName, 58, 270, 684, 24, 0, 0, 0, true)
+       ui.addTextArea(uiSkinsHint, "<p align='center'><font size='8' color='#64748B'>Pick an aura and press [EQUIP]. Use &lt; &gt; or the buttons below to navigate.</font></p>", playerName, 58, 298, 684, 20, 0, 0, 0, true)
+end
+
+function toggleSkins(playerName)
+    if skinsOpen[playerName] then
+        hideSkins(playerName)
+    else
+        if leaderboardOpen[playerName] then hideLeaderboard(playerName) end
+        if profileOpen[playerName] then hideProfile(playerName) end
+        if helpOpen[playerName] then hideHelp(playerName) end
+        if configOpen[playerName] then hideConfig(playerName) end
+
+        skinsFocusIndex[playerName] = getEquippedSlotIndex(playerName)
+        skinsPreviewAngle[playerName] = 0
+        showSkins(playerName)
+        showSkins(playerName)
+    end
+end
