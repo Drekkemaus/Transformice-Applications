@@ -1597,7 +1597,7 @@ local FIELDS_TO_RESET = {
 local staff = {	["Chocodivo#0000"] = bit32.bor(PERMISSIONS.CHANGE_MAP, PERMISSIONS.BAN_PLAYER, PERMISSIONS.UNRANK_PLAYER, PERMISSIONS.ADD_MAP, PERMISSIONS.REMOVE_MAP, PERMISSIONS.CHANGE_PW, PERMISSIONS.LIMIT_ROOM, PERMISSIONS.GIVE_MEDAL, PERMISSIONS.GIVE_SKIN),
 	["Laagaadoo#0000"] = bit32.bor(PERMISSIONS.CHANGE_MAP, PERMISSIONS.BAN_PLAYER, PERMISSIONS.UNRANK_PLAYER, PERMISSIONS.ADD_MAP, PERMISSIONS.REMOVE_MAP, PERMISSIONS.CHANGE_PW, PERMISSIONS.LIMIT_ROOM, PERMISSIONS.GIVE_MEDAL, PERMISSIONS.GIVE_SKIN),
 	["Nezushin#9359"] = bit32.bor(PERMISSIONS.CHANGE_MAP, PERMISSIONS.BAN_PLAYER, PERMISSIONS.UNRANK_PLAYER, PERMISSIONS.ADD_MAP, PERMISSIONS.REMOVE_MAP, PERMISSIONS.CHANGE_PW, PERMISSIONS.LIMIT_ROOM, PERMISSIONS.GIVE_MEDAL, PERMISSIONS.GIVE_SKIN),
-	]]
+
 	["Drgenius#0000"] = bit32.bor(PERMISSIONS.CHANGE_MAP, PERMISSIONS.BAN_PLAYER, PERMISSIONS.UNRANK_PLAYER, PERMISSIONS.ADD_MAP, PERMISSIONS.REMOVE_MAP, PERMISSIONS.CHANGE_PW, PERMISSIONS.LIMIT_ROOM, PERMISSIONS.GIVE_MEDAL, PERMISSIONS.GIVE_SKIN),
 	["Drekkemaus#0951"] = bit32.bor(PERMISSIONS.CHANGE_MAP, PERMISSIONS.BAN_PLAYER, PERMISSIONS.UNRANK_PLAYER, PERMISSIONS.ADD_MAP, PERMISSIONS.REMOVE_MAP, PERMISSIONS.CHANGE_PW, PERMISSIONS.LIMIT_ROOM, PERMISSIONS.GIVE_MEDAL, PERMISSIONS.GIVE_SKIN),
     ["Synjenta1234#2134"] = bit32.bor(PERMISSIONS.CHANGE_MAP, PERMISSIONS.BAN_PLAYER, PERMISSIONS.UNRANK_PLAYER, PERMISSIONS.ADD_MAP, PERMISSIONS.REMOVE_MAP, PERMISSIONS.CHANGE_PW, PERMISSIONS.LIMIT_ROOM, PERMISSIONS.GIVE_MEDAL, PERMISSIONS.GIVE_SKIN),	["Gaga#0000"] = bit32.bor(PERMISSIONS.CHANGE_MAP, PERMISSIONS.ADD_MAP, PERMISSIONS.REMOVE_MAP, PERMISSIONS.KICK_PLAYER, PERMISSIONS.GIVE_SKIN, PERMISSIONS.WARN_PLAYER), 
@@ -5774,7 +5774,8 @@ elo.commands.eloendseason = function(name, params)
 	elo.say(name, '<VP>Cerrando la temporada en unos segundos...')
 end
 elo.ADMIN_FIELDS = {wins = 'rankWins', rounds = 'rankRounds', kills = 'rankKills', potatoes = 'rankPotatoes'}
-elo.ADMIN_MAX = 99999function elo.adminTarget(name, str)
+elo.ADMIN_MAX = end99999
+function elo.adminTarget(name, str)
 	if not staffsys.SUPER[name] then return nil end
 	local target, err = moderation.resolveTarget(str)
 	if not target then
@@ -6971,9 +6972,8 @@ for name in pairs(tfm.get.room.playerList) do
 			if moderation.isExcluded(name) then
 				tfm.exec.killPlayer(name)
 			end		end		updateStatsValidity()
-	end, 	Parte da mudança de lobby pra normal e vice-versa
- 	ainda está confusa, rever isso com cautela
- 	]]
+end,
+
 
 	eventNewPlayer = function(mData, name)
 		local self = shared
@@ -12854,7 +12854,8 @@ moderation.commands.testeandopixel = function(name, params)
 	tell(name, '<VP>[K221]</VP> rango de pase: <V>'..n..'</V>')
 end
 reports.SYNC_MS, staffsys.SYNC_MS, cfgsys.SYNC_MS = 600000, 120000, 120000
-elo.SYNC_MS, rooms.SYNC_MS = 300000, 900000elo.MIN_SYNC_MS, elo.lastSync = 90000, 0
+elo.SYNC_MS, rooms.SYNC_MS = 300000, 900000
+elo.MIN_SYNC_MS, elo.lastSync = 90000, 0
 function elo.requestSync()
 	if STANDALONE or elo.timer then return end
 	local wait = math.max(fileSync.slot(), elo.lastSync + elo.MIN_SYNC_MS - os.time())
@@ -13156,7 +13157,6 @@ local origLoaded = shared.eventPlayerDataLoaded
 			if not ok then reportError('applyPendingTo', err) end
 		end
 	end
-end
 
 do
 	
